@@ -51,9 +51,6 @@ class PhoneVideo:
         if server is None or not server.is_file():
             self.error = "Set SCRCPY_SERVER_PATH to the scrcpy 5.0.1 server to enable continuous video."
             return
-        if self.adb is not None:
-            with suppress(RuntimeError, OSError, TimeoutError):
-                await self.adb.run("shell", "svc", "power", "stayon", "usb", timeout=3)
         while True:
             try:
                 await self.read_stream(av, server)

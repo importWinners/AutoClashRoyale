@@ -65,7 +65,7 @@ async def _capture_next_frame(video, stream, controller: RealGameController, seq
     static_frame = False
     if stream and not stream.done():
         try:
-            sequence, video_frame = await video.wait_for_frame(sequence, 0.65 if had_tick else 0.40)
+            sequence, video_frame = await video.wait_for_frame(sequence, 0.75 if had_tick else 0.25)
         except TimeoutError:
             if video.frame is not None and (time.monotonic() - getattr(video, "last_frame_monotonic", 0.0) <= 4.0):
                 video_frame = video.frame

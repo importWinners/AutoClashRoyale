@@ -179,7 +179,13 @@ class AdbController:
         )
 
     async def capture(self) -> bytes:
-        output = await self.run("exec-out", "screencap", "-p")
+        try:
+            output = await self.run("exec-out", "screencap", "-p", timeout=8)
+        except (RuntimeError, TimeoutError) as error:
+            if "protocol fault" not in str(error) and not isinstance(error, TimeoutError):
+                raise
+            await self.start_server()
+            output = await self.run("exec-out", "screencap", "-p", timeout=8)
         if not output.startswith(b"\x89PNG\r\n\x1a\n"):
             raise RuntimeError("ADB did not return a PNG.")
         return output
