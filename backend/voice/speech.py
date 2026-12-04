@@ -252,6 +252,7 @@ def build_domain_grammar() -> str:
     phrases.update({
         "mini", "valk", "musket", "musk", "at", "on", "to",
         "next", "nest", "necks", "clear", "arm", "queue",
+        "auto", "play", "off", "turn", "enable", "disable",
         "john", "joint", "millions", "meanings", "ninety",
         "picker", "arch", "archer", "fire", "ball",
     })
@@ -346,6 +347,8 @@ class VoskSpeech(MicrophoneSpeech):
             norm = normalize(candidate)
             if norm in CONTROL:
                 return True
+            if norm in {"auto", "auto play", "turn auto", "turn auto play"}:
+                return False
             words = norm.split()
             if not words or words[-1] in _CONTINUATION_TAIL:
                 return False

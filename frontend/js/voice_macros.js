@@ -41,8 +41,10 @@ byId("listen-toggle").onclick = handle(async () => {
 });
 
 const pttBtn = byId("ptt");
+let pttHeld = false;
 pttBtn.onpointerdown = async event => {
   event.preventDefault();
+  pttHeld = true;
   pttBtn.classList.add("ptt-active");
   try {
     if (!latestData?.listening) {
@@ -50,13 +52,15 @@ pttBtn.onpointerdown = async event => {
     }
     await post("listening/push-to-talk", {active: true});
     setLifecycle("heard", "Listening (PTT)…", "");
-  } catch (e) { byId("error").textContent = e.message; }
+  } catch (e) {
+    if (!String(e.message || "").includes("PTT mode")) byId("error").textContent = e.message;
+  }
 };
 const endPtt = () => {
+  if (!pttHeld) return;
+  pttHeld = false;
   pttBtn.classList.remove("ptt-active");
-  post("listening/push-to-talk", {active: false}).catch(err => {
-    if (byId("error")) byId("error").textContent = err.message;
-  });
+  post("listening/push-to-talk", {active: false}).catch(() => {});
 };
 pttBtn.onpointerup = endPtt;
 pttBtn.onpointerleave = endPtt;

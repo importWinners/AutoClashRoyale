@@ -399,7 +399,7 @@ class VisionEngine:
             exclusions.append((0.67, 0.07, 0.96, 0.25))
         for nx1, ny1, nx2, ny2 in exclusions:
             red_mask[round(ny1 * ah):round(ny2 * ah), round(nx1 * aw):round(nx2 * aw)] = 0
-        kernel = self.np.ones((3, 5), dtype=self.np.uint8)
+        kernel = self.np.ones((5, 7), dtype=self.np.uint8)
         return self.cv.morphologyEx(red_mask, self.cv.MORPH_CLOSE, kernel)
 
     @staticmethod
@@ -451,12 +451,12 @@ class VisionEngine:
         found = []
         for candidate in raw_found:
             cx, cy = candidate[0], candidate[1]
-            if any(abs(cx - kx) < 0.075 and 0 <= cy - ky < 0.085 for kx, ky, *_ in found):
+            if any(abs(cx - kx) < 0.14 and abs(cy - ky) < 0.14 for kx, ky, *_ in found):
                 continue
             found.append(candidate)
         found.sort(key=lambda item: (item[1], item[2]), reverse=True)
         threats: list[EnemyThreat] = []
-        for cx, cy, _, bw_norm, _ in found[:4]:
+        for cx, cy, _, bw_norm, _ in found[:1]:
             col = min(GRID_COLS, max(1, int(cx * GRID_COLS) + 1))
             row = min(len(GRID_ROWS) - 1, max(0, int(cy * len(GRID_ROWS))))
             lane = "left" if cx < 0.42 else "right" if cx > 0.58 else "center"

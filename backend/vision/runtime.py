@@ -65,9 +65,9 @@ async def _capture_next_frame(video, stream, controller: RealGameController, seq
     static_frame = False
     if stream and not stream.done():
         try:
-            sequence, video_frame = await video.wait_for_frame(sequence, 0.5 if had_tick else 0.25)
+            sequence, video_frame = await video.wait_for_frame(sequence, 0.65 if had_tick else 0.40)
         except TimeoutError:
-            if video.frame is not None and video.error is None:
+            if video.frame is not None and (time.monotonic() - getattr(video, "last_frame_monotonic", 0.0) <= 4.0):
                 video_frame = video.frame
                 static_frame = True
     if video_frame:
@@ -202,6 +202,7 @@ async def vision_loop(app: FastAPI, controller: RealGameController | None = None
     video = PhoneVideo(controller.adb) if hasattr(controller, "adb") else None
     stream = asyncio.create_task(video.run()) if (video and app.state.vision) else None
     sequence = 0
+    consecutive_errors = 0
     last_tick = last_analysis = fps = 0.0
     last_vision_sig = last_error_sig = None
 
@@ -213,6 +214,7 @@ async def vision_loop(app: FastAPI, controller: RealGameController | None = None
                     sequence, video_frame, png, static_frame,
                     width, height, frame_time, source,
                 ) = await _capture_next_frame(video, stream, controller, sequence, bool(last_tick))
+                consecutive_errors = 0
                 analysis_interval = 0.45 if static_frame else 0.08
                 analyze_now = source != engine.capture_source or time.monotonic() - last_analysis >= analysis_interval
                 captured_at = time.time()
@@ -245,16 +247,18 @@ async def vision_loop(app: FastAPI, controller: RealGameController | None = None
             except asyncio.CancelledError:
                 raise
             except (RuntimeError, OSError, TimeoutError, ValueError, struct.error, AttributeError) as exc:
-                _LOGGER.warning("Phone capture cycle interrupted: %s", exc)
-                err_msg = "Phone capture interrupted."
-                engine.controller_error = err_msg
-                engine.capture_source = None
-                engine.capture_fps = None
-                if err_msg != last_error_sig:
-                    last_error_sig = err_msg
-                    engine.emit("vision_error", message=err_msg)
-                controller.publish(controller.state().model_copy(update={"connected": False, "match_active": False}))
-                await asyncio.sleep(0.75)
+                consecutive_errors += 1
+                _LOGGER.warning("Phone capture cycle interrupted (%s): %s", consecutive_errors, exc)
+                if consecutive_errors >= 3:
+                    err_msg = "Phone capture interrupted."
+                    engine.controller_error = err_msg
+                    engine.capture_source = None
+                    engine.capture_fps = None
+                    if err_msg != last_error_sig:
+                        last_error_sig = err_msg
+                        engine.emit("vision_error", message=err_msg)
+                    controller.publish(controller.state().model_copy(update={"connected": False, "match_active": False}))
+                await asyncio.sleep(0.45 if consecutive_errors < 3 else 0.75)
             if not video_frame:
                 await asyncio.sleep(0.05)
     finally:

@@ -19,9 +19,11 @@ class PhoneVideo:
     def __init__(self, adb):
         self.adb = adb
         self.frame = None
+        self.last_frame_monotonic = 0.0
         self.sequence = 0
         self.changed = asyncio.Event()
         self.error = None
+        self._pushed_server = False
 
     def server_path(self):
         """Locate the bundled or configured scrcpy-server executable."""
@@ -49,13 +51,18 @@ class PhoneVideo:
         if server is None or not server.is_file():
             self.error = "Set SCRCPY_SERVER_PATH to the scrcpy 5.0.1 server to enable continuous video."
             return
+        if self.adb is not None:
+            with suppress(RuntimeError, OSError, TimeoutError):
+                await self.adb.run("shell", "svc", "power", "stayon", "usb", timeout=3)
         while True:
             try:
                 await self.read_stream(av, server)
             except (OSError, ValueError, RuntimeError, EOFError, TimeoutError, av.error.FFmpegError) as error:
                 self.error = str(error) or "USB video disconnected."
-                self.frame = None
-                await asyncio.sleep(0.75)
+                self._pushed_server = False
+                if time.monotonic() - self.last_frame_monotonic > 4.0:
+                    self.frame = None
+                await asyncio.sleep(0.35)
 
     async def _connect_socket(self, process, port: int):
         reader = writer = None
@@ -95,7 +102,7 @@ class PhoneVideo:
                 continue
             if decoder is None or not 0 < size <= 8_000_000:
                 raise RuntimeError("Invalid packet in the scrcpy video stream.")
-            packet = await asyncio.wait_for(reader.readexactly(size), 4)
+            packet = await asyncio.wait_for(reader.readexactly(size), 8)
             if marks & CONFIG:
                 config += packet
                 continue
@@ -104,11 +111,12 @@ class PhoneVideo:
             config = b""
             if pictures:
                 self.frame = (pictures[-1], received_at)
+                self.last_frame_monotonic = time.monotonic()
                 self.sequence += 1
                 self.error = None
                 self.changed.set()
 
-    async def _cleanup_stream(self, writer, process, port: int | None, remote: str) -> None:
+    async def _cleanup_stream(self, writer, process, port: int | None) -> None:
         if writer:
             writer.close()
             with suppress(OSError):
@@ -120,30 +128,30 @@ class PhoneVideo:
         if port:
             with suppress(RuntimeError, OSError, TimeoutError):
                 await self.adb.run("forward", "--remove", f"tcp:{port}")
-        with suppress(RuntimeError, OSError, TimeoutError):
-            await self.adb.run("shell", "rm", "-f", remote)
 
     async def read_stream(self, av, server) -> None:
         """Launch scrcpy-server on ADB device, open tunnel socket, and decode H.264 video."""
         session = f"{secrets.randbits(31):08x}"
-        remote = f"/data/local/tmp/autoclash-{session}.jar"
+        remote = f"/data/local/tmp/autoclash-scrcpy-{SCRCPY_VERSION}.jar"
         port = process = writer = None
         try:
-            await self.adb.run("push", str(server), remote, timeout=10)
+            if not self._pushed_server:
+                await self.adb.run("push", str(server), remote, timeout=10)
+                self._pushed_server = True
             response = await self.adb.run("forward", "tcp:0", f"localabstract:scrcpy_{session}")
             port = int(response.strip())
             process = await asyncio.create_subprocess_exec(
                 self.adb.executable, "-s", self.adb.serial, "shell", f"CLASSPATH={remote}",
                 "app_process", "/", "com.genymobile.scrcpy.Server", SCRCPY_VERSION, f"scid={session}",
                 "tunnel_forward=true", "audio=false", "control=false", "cleanup=false",
-                "send_device_meta=false", "video_codec=h264", "max_size=1280", "max_fps=30",
-                "video_bit_rate=2500000", "log_level=warn",
+                "send_device_meta=false", "video_codec=h264", "max_size=960", "max_fps=30",
+                "video_bit_rate=2000000", "log_level=warn",
                 stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             reader, writer = await self._connect_socket(process, port)
-            if await asyncio.wait_for(reader.readexactly(4), 4) != b"h264":
+            if await asyncio.wait_for(reader.readexactly(4), 6) != b"h264":
                 raise RuntimeError("The phone returned an unsupported video codec.")
             await self._decode_stream(reader, process, av)
         finally:
-            await self._cleanup_stream(writer, process, port, remote)
+            await self._cleanup_stream(writer, process, port)

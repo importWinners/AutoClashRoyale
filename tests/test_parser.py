@@ -60,6 +60,8 @@ def test_control_phrases():
     assert CONTROL[normalize("Stop listening.")] == "stop"
     assert CONTROL[normalize("Clear the queue.")] == "clear"
     assert CONTROL[normalize("Emergency stop!")] == "emergency"
+    assert CONTROL[normalize("AUTO PLAY ON")] == "auto_on"
+    assert CONTROL[normalize("auto play off")] == "auto_off"
 
 
 def test_grid_coordinates_and_spoken_numbers():

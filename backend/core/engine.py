@@ -202,6 +202,15 @@ class Engine:
                 self.emergency()
             elif control == "clear_next":
                 self.clear_next()
+            elif control == "auto_on":
+                if self.stopped:
+                    raise ValueError("Emergency stop is active. Resume before enabling Auto Play.")
+                self.auto_counter = True
+                self.emit("auto_counter", enabled=True)
+                self.maybe_auto_counter()
+            elif control == "auto_off":
+                self.auto_counter = False
+                self.emit("auto_counter", enabled=False)
             elif control == "ai":
                 if self.stopped:
                     raise ValueError("Emergency stop is active. Resume before submitting.")

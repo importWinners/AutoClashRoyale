@@ -336,58 +336,46 @@ function tickEnemyBoxes(ts) {
 
 function syncEnemyTracker(enemyEl, threats, box) {
   const now = Date.now();
-  const unmatchedTracks = new Set(trackedEnemies.map((_, i) => i));
-  const newThreats = [];
+  const primary = threats && threats.length ? threats[0] : null;
 
-  for (const t of threats) {
-    let bestIdx = -1;
-    let bestDist = 0.20;
-    for (const i of unmatchedTracks) {
-      const tr = trackedEnemies[i];
-      const d = Math.hypot(t.x - tr.targetX, t.y - tr.targetY);
-      if (d < bestDist) {
-        bestDist = d;
-        bestIdx = i;
+  if (primary) {
+    if (trackedEnemies.length) {
+      // Strictly keep ONE persistent rectangle tracking the primary enemy smoothly
+      while (trackedEnemies.length > 1) {
+        trackedEnemies.pop().element.remove();
       }
-    }
-    if (bestIdx !== -1) {
-      unmatchedTracks.delete(bestIdx);
-      const tr = trackedEnemies[bestIdx];
-      tr.targetX = t.x;
-      tr.targetY = t.y;
-      tr.targetW = t.w || 0.10;
-      tr.targetH = t.h || 0.11;
-      tr.zone = t.zone;
+      const tr = trackedEnemies[0];
+      tr.targetX = primary.x;
+      tr.targetY = primary.y;
+      tr.targetW = primary.w || 0.10;
+      tr.targetH = primary.h || 0.11;
+      tr.zone = primary.zone;
       tr.lastSeenAt = now;
     } else {
-      newThreats.push(t);
+      const el = document.createElement("div");
+      el.className = "enemy-box";
+      const lbl = document.createElement("span");
+      lbl.className = "enemy-box-label";
+      lbl.textContent = primary.zone;
+      el.append(lbl);
+      enemyEl.append(el);
+      const tr = {
+        element: el,
+        labelEl: lbl,
+        x: primary.x,
+        y: primary.y,
+        w: primary.w || 0.10,
+        h: primary.h || 0.11,
+        targetX: primary.x,
+        targetY: primary.y,
+        targetW: primary.w || 0.10,
+        targetH: primary.h || 0.11,
+        zone: primary.zone,
+        lastSeenAt: now,
+      };
+      applyTrackTransform(tr, box);
+      trackedEnemies.push(tr);
     }
-  }
-
-  for (const t of newThreats) {
-    const el = document.createElement("div");
-    el.className = "enemy-box";
-    const lbl = document.createElement("span");
-    lbl.className = "enemy-box-label";
-    lbl.textContent = t.zone;
-    el.append(lbl);
-    enemyEl.append(el);
-    const tr = {
-      element: el,
-      labelEl: lbl,
-      x: t.x,
-      y: t.y,
-      w: t.w || 0.10,
-      h: t.h || 0.11,
-      targetX: t.x,
-      targetY: t.y,
-      targetW: t.w || 0.10,
-      targetH: t.h || 0.11,
-      zone: t.zone,
-      lastSeenAt: now,
-    };
-    applyTrackTransform(tr, box);
-    trackedEnemies.push(tr);
   }
 
   for (let i = trackedEnemies.length - 1; i >= 0; i -= 1) {

@@ -119,6 +119,15 @@ def test_ai_tactical_counter_and_voice_trigger():
         await engine.worker
         assert engine.history[0]["status"] == "simulated"
 
+        # Voice "AUTO PLAY ON" / "AUTO PLAY OFF" toggles engine.auto_counter
+        engine.auto_counter = False
+        engine.submit("AUTO PLAY ON", from_voice=True)
+        assert engine.auto_counter is True
+        if engine.worker:
+            await engine.worker
+        engine.submit("AUTO PLAY OFF", from_voice=True)
+        assert engine.auto_counter is False
+
         # Auto-play also launches proactive tower pushes with no active threats
         game.enemy_threats = []
         game.elixir = 8.0

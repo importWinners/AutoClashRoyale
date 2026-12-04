@@ -257,6 +257,8 @@ function renderQueueAndEvents(data) {
       setLifecycle("next", `NEXT ${event.card} → ${event.zone} · PRIORITY DEPLOY`, "ok");
     } else if (event.type === "next_cleared") {
       setLifecycle("idle", "Next cleared", "");
+    } else if (event.type === "auto_counter") {
+      setLifecycle("auto", event.enabled ? "Auto Play: On ✓" : "Auto Play: Off", event.enabled ? "ok" : "");
     } else if (event.type === "transcription") {
       const tEl = byId("transcript");
       const confPill = byId("asr-conf-pill");
@@ -315,7 +317,9 @@ window.addEventListener("keydown", async event => {
       if (!latestData?.listening) await post("listening/start", {device: byId("mic").value || null, mode: "ptt"});
       await post("listening/push-to-talk", {active: true});
       setLifecycle("heard", "Listening (PTT)…", "");
-    } catch (error) { byId("error").textContent = error.message; }
+    } catch (error) {
+      if (!String(error.message || "").includes("PTT mode")) byId("error").textContent = error.message;
+    }
   }
 });
 
@@ -323,7 +327,7 @@ window.addEventListener("keyup", event => {
   if (event.code === "Space" && spacePttActive) {
     spacePttActive = false;
     byId("ptt").classList.remove("ptt-active");
-    post("listening/push-to-talk", {active: false}).catch(err => { if (byId("error")) byId("error").textContent = err.message; });
+    post("listening/push-to-talk", {active: false}).catch(() => {});
   }
 });
 
