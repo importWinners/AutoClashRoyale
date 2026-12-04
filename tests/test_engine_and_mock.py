@@ -83,6 +83,28 @@ def test_dynamic_pocket_and_special_card_rules():
     both_down = game.state()
     assert validate(make_cmd("Valkyrie", "D5", 0.75, 0.43), both_down) == 1
 
+    # Verify all 6 left pocket cells (C1-C3, D1-D3) vs all 6 right pocket cells (C4-C6, D4-D6)
+    from backend.voice.parser import parse as parse_cmd
+    left_cells = ("C1", "C2", "C3", "D1", "D2", "D3")
+    right_cells = ("C4", "C5", "C6", "D4", "D5", "D6")
+    only_left_down = game.state().model_copy(update={"enemy_left_destroyed": True, "enemy_right_destroyed": False})
+    for zone in left_cells:
+        cmd = parse_cmd(f"Valkyrie {zone}")[0]
+        assert validate(cmd, only_left_down) == 1
+    for zone in right_cells:
+        cmd = parse_cmd(f"Valkyrie {zone}")[0]
+        with pytest.raises(ValueError, match="right tower"):
+            validate(cmd, only_left_down)
+
+    only_right_down = game.state().model_copy(update={"enemy_left_destroyed": False, "enemy_right_destroyed": True})
+    for zone in right_cells:
+        cmd = parse_cmd(f"Valkyrie {zone}")[0]
+        assert validate(cmd, only_right_down) == 1
+    for zone in left_cells:
+        cmd = parse_cmd(f"Valkyrie {zone}")[0]
+        with pytest.raises(ValueError, match="left tower"):
+            validate(cmd, only_right_down)
+
 
 def test_ai_tactical_counter_and_voice_trigger():
     from backend.models import EnemyThreat

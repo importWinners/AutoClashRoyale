@@ -110,6 +110,18 @@ function renderArenaSection(data, phoneMode) {
   pill.textContent = phoneMode ? `${data.capture_source || "Video"}${fpsText}` : "Disconnected";
   pill.className = "stream-pill mono" + (state.match_active ? " battle" : !data.frame_available ? " warn" : "");
 
+  const towerPill = byId("tower-status-pill");
+  if (towerPill) {
+    const ld = Boolean(state.enemy_left_destroyed);
+    const rd = Boolean(state.enemy_right_destroyed);
+    towerPill.textContent = !state.match_active ? "L: — · R: —"
+      : ld && rd ? "L+R Down (C1–D6)"
+        : ld ? "L: Down (C1–D3) · R: Alive"
+          : rd ? "L: Alive · R: Down (C4–D6)"
+            : "L: Alive · R: Alive";
+    towerPill.className = "stream-pill mono" + (ld || rd ? " battle" : "");
+  }
+
   const showUnavailable = !phoneMode || !data.frame_available;
   byId("feed-state-card").hidden = !showUnavailable;
   if (showUnavailable) {

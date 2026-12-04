@@ -316,7 +316,8 @@ function renderMarkers(data) {
 }
 
 function renderTerritoryState(data) {
-  const card = activeCardName();
+  const explicitAnywhere = selectedCard && cardPlacementMode(selectedCard, data) === "anywhere";
+  const card = explicitAnywhere ? selectedCard : "Knight";
   document.querySelectorAll("#arena-grid .grid-cell").forEach(cell => {
     const access = cellAccessState(Number(cell.dataset.gx), Number(cell.dataset.gy), card, data);
     cell.classList.toggle("pocket-unlocked", access === "pocket");

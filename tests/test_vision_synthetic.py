@@ -386,6 +386,18 @@ def test_enemy_tower_collapse_detection_with_hysteresis(calibrated_vision):
     assert st_open.enemy_left_destroyed is True
     assert st_open.enemy_right_destroyed is False
 
+    # Joining mid-match with right tower already destroyed also detects collapse after streak
+    vision_mid = calibrated_vision[1].__class__(calibration, vision.template_root)
+    right_already_down = base.copy()
+    paint_tower(right_already_down, left=True, intact=True)
+    paint_tower(right_already_down, left=False, intact=False)
+    for _ in range(11):
+        st_wait = vision_mid.analyze(right_already_down)
+        assert st_wait.enemy_right_destroyed is False
+    st_mid_open = vision_mid.analyze(right_already_down)
+    assert st_mid_open.enemy_left_destroyed is False
+    assert st_mid_open.enemy_right_destroyed is True
+
 
 def test_enemy_threat_detection_ignores_static_towers(calibrated_vision):
     calibration, vision = calibrated_vision

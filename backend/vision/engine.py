@@ -32,6 +32,8 @@ class VisionEngine:
         self._tower_seen_intact = [False, False]
         self._tower_gone_streak = [0, 0]
         self._tower_destroyed = [False, False]
+        self._tower_confirmed_collapse = [False, False]
+        self._tower_recover_streak = [0, 0]
         self.templates = []
         self.reload_templates()
 
@@ -313,12 +315,14 @@ class VisionEngine:
             self._tower_seen_intact = [False, False]
             self._tower_gone_streak = [0, 0]
             self._tower_destroyed = [False, False]
+            self._tower_confirmed_collapse = [False, False]
+            self._tower_recover_streak = [0, 0]
             return False, False
         ax1, ay1, ax2, ay2 = arena_box
         aw, ah = ax2 - ax1, ay2 - ay1
         regions = (
-            (ax1 + round(0.13 * aw), ay1 + round(0.12 * ah), ax1 + round(0.28 * aw), ay1 + round(0.24 * ah)),
-            (ax1 + round(0.72 * aw), ay1 + round(0.12 * ah), ax1 + round(0.87 * aw), ay1 + round(0.24 * ah)),
+            (ax1 + round(0.11 * aw), ay1 + round(0.085 * ah), ax1 + round(0.29 * aw), ay1 + round(0.24 * ah)),
+            (ax1 + round(0.71 * aw), ay1 + round(0.085 * ah), ax1 + round(0.89 * aw), ay1 + round(0.24 * ah)),
         )
         for idx, (x1, y1, x2, y2) in enumerate(regions):
             crop = frame[y1:y2, x1:x2]
@@ -327,30 +331,45 @@ class VisionEngine:
             hsv = self.cv.cvtColor(crop, self.cv.COLOR_BGR2HSV)
             red_mask = ((hsv[:, :, 0] <= 12) | (hsv[:, :, 0] >= 165)) & (hsv[:, :, 1] >= 95) & (hsv[:, :, 2] >= 75)
             red_frac = float(red_mask.mean())
-            if red_frac >= 0.03:
-                self._tower_seen_intact[idx] = True
+            if red_frac >= 0.022:
                 self._tower_gone_streak[idx] = 0
-            elif self._tower_seen_intact[idx] and red_frac < 0.008 and not self._tower_destroyed[idx]:
-                self._tower_gone_streak[idx] += 1
-                if self._tower_gone_streak[idx] >= 5:
-                    self._tower_destroyed[idx] = True
+                if not self._tower_destroyed[idx]:
+                    self._tower_seen_intact[idx] = True
+                elif not self._tower_confirmed_collapse[idx] and red_frac >= 0.04:
+                    self._tower_recover_streak[idx] += 1
+                    if self._tower_recover_streak[idx] >= 4:
+                        self._tower_destroyed[idx] = False
+                        self._tower_seen_intact[idx] = True
+                        self._tower_recover_streak[idx] = 0
+            elif red_frac < 0.012:
+                self._tower_recover_streak[idx] = 0
+                if not self._tower_destroyed[idx]:
+                    self._tower_gone_streak[idx] += 1
+                    if self._tower_seen_intact[idx] and self._tower_gone_streak[idx] >= 5:
+                        self._tower_destroyed[idx] = True
+                        self._tower_confirmed_collapse[idx] = True
+                    elif not self._tower_seen_intact[idx] and self._tower_gone_streak[idx] >= 12:
+                        self._tower_destroyed[idx] = True
         return self._tower_destroyed[0], self._tower_destroyed[1]
 
-    def _build_threat_mask(self, crop, aw: int, ah: int):
+    def _build_threat_mask(self, crop, aw: int, ah: int, left_destroyed: bool = False, right_destroyed: bool = False):
         """Return morphologically closed crimson HP-bar mask excluding static towers and HUD banners."""
         hsv = self.cv.cvtColor(crop, self.cv.COLOR_BGR2HSV)
         # Strict crimson HP-bar mask: excludes orange/yellow rubble sparks and dark UI trim.
         red_mask = (((hsv[:, :, 0] <= 6) | (hsv[:, :, 0] >= 171))
                     & (hsv[:, :, 1] >= 158) & (hsv[:, :, 2] >= 145)).astype(self.np.uint8)
-        for nx1, ny1, nx2, ny2 in (
+        exclusions = [
             (0.00, 0.00, 1.00, 0.07),
             (0.36, 0.01, 0.64, 0.16),
-            (0.10, 0.11, 0.31, 0.25),
-            (0.69, 0.11, 0.90, 0.25),
             (0.13, 0.79, 0.27, 0.88),
             (0.73, 0.79, 0.87, 0.88),
             (0.38, 0.85, 0.62, 0.99),
-        ):
+        ]
+        if not left_destroyed:
+            exclusions.append((0.09, 0.075, 0.32, 0.25))
+        if not right_destroyed:
+            exclusions.append((0.68, 0.075, 0.91, 0.25))
+        for nx1, ny1, nx2, ny2 in exclusions:
             red_mask[round(ny1 * ah):round(ny2 * ah), round(nx1 * aw):round(nx2 * aw)] = 0
         kernel = self.np.ones((3, 5), dtype=self.np.uint8)
         return self.cv.morphologyEx(red_mask, self.cv.MORPH_CLOSE, kernel)
@@ -373,14 +392,14 @@ class VisionEngine:
                     suppressed.update(row)
         return suppressed
 
-    def _detect_enemy_threats(self, frame, arena_box, active: bool) -> list[EnemyThreat]:
+    def _detect_enemy_threats(self, frame, arena_box, active: bool, left_destroyed: bool = False, right_destroyed: bool = False) -> list[EnemyThreat]:
         if not active or arena_box is None:
             return []
         ax1, ay1, ax2, ay2 = arena_box
         aw, ah = ax2 - ax1, ay2 - ay1
         if aw < 24 or ah < 32:
             return []
-        closed = self._build_threat_mask(frame[ay1:ay2, ax1:ax2], aw, ah)
+        closed = self._build_threat_mask(frame[ay1:ay2, ax1:ax2], aw, ah, left_destroyed, right_destroyed)
         num_labels, _, stats, centroids = self.cv.connectedComponentsWithStats(closed, connectivity=8)
         min_area = max(12, round(aw * ah * 0.00018))
         max_bw = max(32, round(aw * 0.14))
@@ -502,7 +521,7 @@ class VisionEngine:
             self._overlay(debug_img, elixir_box, label, (220, 100, 255))
 
         enemy_left_destroyed, enemy_right_destroyed = self._detect_enemy_towers(frame, arena, active)
-        enemy_threats = self._detect_enemy_threats(frame, arena, active)
+        enemy_threats = self._detect_enemy_threats(frame, arena, active, enemy_left_destroyed, enemy_right_destroyed)
         if debug_img is not None and arena is not None:
             ax1, ay1, ax2, ay2 = arena
             aw, ah = ax2 - ax1, ay2 - ay1
