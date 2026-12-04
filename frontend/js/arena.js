@@ -1,4 +1,4 @@
-/** Arena geometry, calibrated A1-H6 grid overlay, touch input, markers, and territory rules. */
+/** Arena geometry, calibrated A1-H6 grid overlay, touch input, and live markers. */
 function imageBoxRect(img, container) {
   const cw = container.clientWidth;
   const ch = container.clientHeight;
@@ -15,7 +15,7 @@ function arenaRect(data = latestData) {
   const arenaEl = byId("arena");
   const w = arenaEl.clientWidth;
   const h = arenaEl.clientHeight;
-  const phoneVisible = data && data.mode !== "Simulation" && !viewSchematic && data.frame_available && data.calibration?.arena;
+  const phoneVisible = data && data.mode !== "Simulation" && data.frame_available && data.calibration?.arena;
   if (!phoneVisible) {
     return {left: 0, top: 0, width: w, height: h, screenLeft: 0, screenTop: 0, screenWidth: w, screenHeight: h};
   }
@@ -100,23 +100,17 @@ function createGridCell(label, gx, gy, rowIdx) {
 
   cell.onpointerenter = () => {
     const hud = byId("hover-target-hud");
-    if (hud && !(mouseMode === "touch" && latestData?.mode !== "Simulation" && !viewSchematic)) {
+    if (hud && !(mouseMode === "touch" && latestData?.mode !== "Simulation")) {
       const card = activeCardName();
       const access = cellAccessState(gx, gy, card, latestData);
-      const suffix = access === "pocket"
-        ? " · Pocket Open"
-        : access === "locked"
-          ? (gy < (latestData?.territory_rules?.pocket_min_y ?? 0.25)
-            ? " · Locked (Deep)"
-            : ` · Locked (${gx < 0.5 ? "Left" : "Right"} Tower Up)`)
-          : (cardPlacementMode(card, latestData) === "anywhere" ? " · Anywhere" : "");
+      const suffix = access === "pocket" ? " · Pocket Open" : access === "locked" ? " · Locked" : "";
       hud.textContent = `${card} → ${label}${suffix}`;
       hud.hidden = false;
     }
   };
 
   cell.onclick = async event => {
-    if (mouseMode === "touch" && latestData?.mode !== "Simulation" && !viewSchematic) return;
+    if (mouseMode === "touch" && latestData?.mode !== "Simulation") return;
     const card = activeCardName();
     if (event.shiftKey) {
       const input = byId("text");
@@ -165,17 +159,6 @@ byId("toggle-grid").onclick = () => {
   if (latestData) layoutArenaGrid(latestData);
 };
 
-byId("view-mirror-btn").onclick = () => {
-  viewSchematic = false;
-  setSegPair(byId("view-mirror-btn"), byId("view-arena-btn"));
-  if (latestData) render(latestData);
-};
-byId("view-arena-btn").onclick = () => {
-  viewSchematic = true;
-  setSegPair(byId("view-arena-btn"), byId("view-mirror-btn"));
-  if (latestData) render(latestData);
-};
-
 byId("mouse-deploy-btn").onclick = () => {
   mouseMode = "deploy";
   setSegPair(byId("mouse-deploy-btn"), byId("mouse-touch-btn"));
@@ -184,7 +167,7 @@ byId("mouse-deploy-btn").onclick = () => {
 byId("mouse-touch-btn").onclick = () => {
   mouseMode = "touch";
   setSegPair(byId("mouse-touch-btn"), byId("mouse-deploy-btn"));
-  byId("arena").classList.toggle("touch-active", latestData?.mode !== "Simulation" && !viewSchematic);
+  byId("arena").classList.toggle("touch-active", latestData?.mode !== "Simulation");
 };
 
 byId("expand-screen").onclick = () => {
@@ -195,15 +178,6 @@ byId("expand-screen").onclick = () => {
   btn.classList.toggle("active", expanded);
   btn.setAttribute("aria-pressed", String(expanded));
   requestAnimationFrame(() => { if (latestData) renderMarkers(latestData); });
-};
-
-byId("debug-feed").onchange = () => {
-  delete byId("capture").dataset.frame;
-  if (latestData) render(latestData);
-};
-
-byId("show-phone-markers").onchange = () => {
-  if (latestData) renderMarkers(latestData);
 };
 
 function coordsFromEvent(event) {
@@ -226,8 +200,8 @@ arenaEl.addEventListener("pointermove", event => {
   latestPointer = {zone: grid, x: Number(ax.toFixed(4)), y: Number(ay.toFixed(4))};
   const readout = byId("pointer-readout");
   const hud = byId("hover-target-hud");
-  const isTouch = mouseMode === "touch" && latestData?.mode !== "Simulation" && !viewSchematic;
-  if (latestData && latestData.mode !== "Simulation" && !viewSchematic) {
+  const isTouch = mouseMode === "touch" && latestData?.mode !== "Simulation";
+  if (latestData && latestData.mode !== "Simulation") {
     const px = Math.round(screenX * ((latestData.state?.screen_width || 1080) - 1));
     const py = Math.round(screenY * ((latestData.state?.screen_height || 2340) - 1));
     readout.textContent = isTouch ? `Touch (${px}, ${py})` : `${grid} · (${px}, ${py})`;
@@ -257,15 +231,14 @@ arenaEl.addEventListener("pointerleave", () => {
 });
 
 arenaEl.addEventListener("pointerdown", event => {
-  if (mouseMode !== "touch" || !latestData || latestData.mode === "Simulation" || viewSchematic) return;
-  if (!latestData.frame_available) return;
+  if (mouseMode !== "touch" || !latestData || latestData.mode === "Simulation" || !latestData.frame_available) return;
   const {screenX, screenY} = coordsFromEvent(event);
   touchDrag = {x: screenX, y: screenY, clientX: event.clientX, clientY: event.clientY};
   arenaEl.setPointerCapture(event.pointerId);
 });
 
 arenaEl.addEventListener("pointerup", async event => {
-  if (touchDrag && mouseMode === "touch" && latestData?.mode !== "Simulation" && !viewSchematic) {
+  if (touchDrag && mouseMode === "touch" && latestData?.mode !== "Simulation") {
     const start = touchDrag;
     touchDrag = null;
     const {screenX, screenY} = coordsFromEvent(event);
@@ -314,9 +287,7 @@ function syncMarkerExpiries(rows) {
         expiresAt = 0;
       }
       markerExpiry.set(row.command_id, expiresAt);
-      while (markerExpiry.size > 80) {
-        markerExpiry.delete(markerExpiry.keys().next().value);
-      }
+      while (markerExpiry.size > 80) markerExpiry.delete(markerExpiry.keys().next().value);
     }
     const exp = markerExpiry.get(row.command_id);
     if (exp > now && exp < nextExpiry) nextExpiry = exp;
@@ -324,18 +295,16 @@ function syncMarkerExpiries(rows) {
   markerBootstrapped = true;
   clearTimeout(markerCleanupTimer);
   if (Number.isFinite(nextExpiry)) {
-    markerCleanupTimer = setTimeout(() => {
-      if (latestData) renderMarkers(latestData);
-    }, Math.max(30, nextExpiry - now + 20));
+    markerCleanupTimer = setTimeout(() => { if (latestData) renderMarkers(latestData); }, Math.max(30, nextExpiry - now + 20));
   }
 }
 
 function renderMarkers(data) {
   layoutArenaGrid(data);
-  const phoneVisible = data.mode !== "Simulation" && !viewSchematic;
+  const phoneVisible = data.mode !== "Simulation";
   const markersEl = byId("markers");
   const enemyEl = byId("enemy-markers");
-  if (phoneVisible && (!byId("show-phone-markers").checked || !data.frame_available || !data.calibration?.arena)) {
+  if (phoneVisible && (!data.frame_available || !data.calibration?.arena)) {
     markersEl.replaceChildren();
     enemyEl.replaceChildren();
     return;
@@ -357,7 +326,6 @@ function renderMarkers(data) {
   syncMarkerExpiries(rows);
   const now = Date.now();
   const activeRows = rows.filter(row => (markerExpiry.get(row.command_id) || 0) > now);
-
   markersEl.replaceChildren(...activeRows.map(row => {
     const marker = item("div", `${row.card} (${row.position.zone})`, "marker");
     marker.style.left = (box.left + row.position.x * box.width) + "px";
@@ -367,53 +335,10 @@ function renderMarkers(data) {
 }
 
 function renderTerritoryState(data) {
-  const st = data?.state;
-  const leftDown = Boolean(st?.enemy_left_destroyed);
-  const rightDown = Boolean(st?.enemy_right_destroyed);
   const card = activeCardName();
-  const mode = cardPlacementMode(card, data);
-
-  const leftTowerEl = byId("arena-tower-left");
-  const rightTowerEl = byId("arena-tower-right");
-  leftTowerEl.classList.toggle("destroyed", leftDown);
-  leftTowerEl.setAttribute("aria-pressed", String(leftDown));
-  rightTowerEl.classList.toggle("destroyed", rightDown);
-  rightTowerEl.setAttribute("aria-pressed", String(rightDown));
-
-  const lBtn = byId("tower-left-btn");
-  const rBtn = byId("tower-right-btn");
-  lBtn.classList.toggle("down", leftDown);
-  lBtn.setAttribute("aria-pressed", String(leftDown));
-  lBtn.textContent = leftDown ? "L Pocket ✓" : "L Tower";
-
-  rBtn.classList.toggle("down", rightDown);
-  rBtn.setAttribute("aria-pressed", String(rightDown));
-  rBtn.textContent = rightDown ? "R Pocket ✓" : "R Tower";
-
-  const rulePill = byId("card-rule-pill");
-  if (mode === "anywhere") {
-    rulePill.textContent = `${card}: Anywhere`;
-    rulePill.className = "rule-pill mono anywhere";
-  } else if (leftDown && rightDown) {
-    rulePill.textContent = `${card}: Own + Both Pockets`;
-    rulePill.className = "rule-pill mono expanded";
-  } else if (leftDown) {
-    rulePill.textContent = `${card}: Own + Left Pocket`;
-    rulePill.className = "rule-pill mono expanded";
-  } else if (rightDown) {
-    rulePill.textContent = `${card}: Own + Right Pocket`;
-    rulePill.className = "rule-pill mono expanded";
-  } else {
-    rulePill.textContent = `${card}: Own Side Only`;
-    rulePill.className = "rule-pill mono";
-  }
-
   document.querySelectorAll("#arena-grid .grid-cell").forEach(cell => {
     const access = cellAccessState(Number(cell.dataset.gx), Number(cell.dataset.gy), card, data);
     cell.classList.toggle("pocket-unlocked", access === "pocket");
     cell.classList.toggle("locked-zone", access === "locked");
   });
-
-  if (document.activeElement !== byId("sim-left-down")) byId("sim-left-down").checked = leftDown;
-  if (document.activeElement !== byId("sim-right-down")) byId("sim-right-down").checked = rightDown;
 }

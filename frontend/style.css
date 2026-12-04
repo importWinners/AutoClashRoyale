@@ -878,6 +878,15 @@ button.mini-btn.auto-on {
 .tab-dot.on { display: inline-block; background: var(--green); }
 .tab-dot.live { display: inline-block; background: var(--red); }
 
+.status-hero {
+  background: rgba(16, 185, 129, 0.1);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #e2e8f0;
+  font-weight: 600;
+}
+.minimal-footer { justify-content: space-between; margin-top: 8px; }
+.queue-sep { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+
 /* PLAY PANEL: COMPOSER, VOICE, MACROS, QUEUE */
 .play-command-card { display: grid; gap: 10px; }
 .composer-form { display: grid; gap: 5px; }

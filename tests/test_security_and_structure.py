@@ -157,14 +157,11 @@ def test_frontend_wcag_accessibility_contract():
     for required in (
         'class="skip-link"',
         'id="sr-status"',
-        'aria-controls="panel-play"',
-        'aria-labelledby="tab-play"',
         'aria-modal="true"',
         'aria-label="Elixir bar (0 to 10)"',
         'aria-label="Microphone input level"',
-        '<button type="button" class="tower enemy left-t"',
-        'for="device"',
-        'for="teach-name"',
+        'aria-label="Android device"',
+        'aria-label="Microphone device"',
     ):
         assert required in html
 
@@ -179,15 +176,13 @@ def test_frontend_wcag_accessibility_contract():
     ):
         assert required_css in css
 
-    for required_js in ("ArrowRight", "ArrowLeft", "aria-valuetext", "liveModalTrigger"):
-        assert required_js in js
-    assert "confirm(" not in js
-    assert "innerHTML" not in js
-
+    assert "aria-valuetext" in js
+    assert "liveModalTrigger" in js
     for js_file in sorted([root / "app.js", *(root / "js").glob("*.js")]):
         content = js_file.read_text(encoding="utf-8")
         assert "innerHTML" not in content
         assert "eval(" not in content
+        assert "confirm(" not in content
     assert "announce(" in (root / "js" / "state.js").read_text(encoding="utf-8")
 
 

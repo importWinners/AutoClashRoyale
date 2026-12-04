@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="AutoClashRoyale accessible voice-to-action esports control desk for Clash Royale automation and phone setup.">
+  <meta name="description" content="AutoClashRoyale live voice-to-action Clash Royale controller for SM A266B.">
   <meta name="theme-color" content="#07090e">
-  <title>AutoClashRoyale · Voice-to-Action Control Desk</title>
+  <title>AutoClashRoyale · Live Voice Control</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/js/state.js" defer></script>
   <script src="/js/arena.js" defer></script>
@@ -16,35 +16,14 @@
 <body>
   <a href="#workspace-main" class="skip-link">Skip to main workspace</a>
   <div id="sr-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
   <header class="topbar" id="topbar">
     <div class="top-left">
-      <div class="brand-row">
-        <h1>AutoClashRoyale</h1>
-        <span class="badge" id="mode-badge">Simulation</span>
-      </div>
-      <div id="status" class="status-line" aria-live="polite">
-        <span class="status-chip" id="chip-phone">
-          <span class="dot" id="dot-phone" aria-hidden="true"></span>
-          <span id="status-phone">Simulation</span>
-        </span>
-        <span class="status-chip" id="chip-vision">
-          <span class="dot" id="dot-vision" aria-hidden="true"></span>
-          <span id="status-vision">Arena Ready</span>
-        </span>
-        <span class="status-chip" id="chip-mic">
-          <span class="dot" id="dot-mic" aria-hidden="true"></span>
-          <span id="status-mic">Mic Ready</span>
-        </span>
-      </div>
-    </div>
-
-    <div class="top-center">
-      <div class="mode-switcher" role="group" aria-label="Operating mode">
-        <button type="button" class="seg-btn active" data-mode="Simulation" aria-pressed="true">Simulation</button>
-        <button type="button" class="seg-btn" data-mode="Dry Run" aria-pressed="false">Dry Run</button>
-        <button type="button" class="seg-btn seg-live" data-mode="Live" aria-pressed="false">Live</button>
-      </div>
-      <span id="live-gate-pill" class="gate-pill" hidden title="Live gate status"></span>
+      <h1>AutoClashRoyale</h1>
+      <span class="status-chip status-hero" id="chip-hero" aria-live="polite">
+        <span class="dot green" id="dot-phone" aria-hidden="true"></span>
+        <span id="status-phone">Live · SM A266B</span>
+      </span>
     </div>
 
     <div class="top-right">
@@ -57,20 +36,15 @@
   </header>
 
   <main id="workspace-main" tabindex="-1">
-    <!-- LEFT COLUMN: LIVE ARENA / PHONE MIRROR + HAND + ELIXIR -->
+    <!-- LEFT HERO STAGE: LIVE PHONE MIRROR + HAND + ELIXIR -->
     <section class="arena-panel" aria-labelledby="feed-heading">
       <div class="arena-header">
         <div class="arena-title-group">
-          <h2 id="feed-heading">Arena</h2>
-          <span id="mode" class="sub-label mono">Simulation</span>
-          <span id="stream-pill" class="stream-pill mono">Mock · Ready</span>
+          <h2 id="feed-heading">Phone Mirror</h2>
+          <span id="stream-pill" class="stream-pill mono">Connecting…</span>
         </div>
-        <div class="arena-tools" role="toolbar" aria-label="Feed view controls">
-          <div class="mini-seg" id="feed-source-switch" hidden>
-            <button type="button" id="view-mirror-btn" class="mini-seg-btn active" aria-pressed="true">Phone</button>
-            <button type="button" id="view-arena-btn" class="mini-seg-btn" aria-pressed="false">Board</button>
-          </div>
-          <div class="mini-seg" id="mouse-mode-switch" hidden>
+        <div class="arena-tools" role="toolbar" aria-label="Phone view controls">
+          <div class="mini-seg" id="mouse-mode-switch">
             <button type="button" id="mouse-deploy-btn" class="mini-seg-btn active" aria-pressed="true" title="Click or hover + here to deploy selected card">Deploy</button>
             <button type="button" id="mouse-touch-btn" class="mini-seg-btn" aria-pressed="false" title="Click or drag directly on phone screen">Touch</button>
           </div>
@@ -79,28 +53,15 @@
         </div>
       </div>
 
-      <div id="battle-strip" class="battle-strip" role="status" aria-live="polite" hidden>
-        <span id="battle-strip-text"></span>
-        <button type="button" id="battle-strip-action" class="link-btn">Open Setup</button>
-      </div>
-
-      <div id="arena" role="region" aria-label="Arena surface with A1 to H6 deployment grid and markers">
-        <button type="button" class="tower enemy left-t" id="arena-tower-left" aria-pressed="false" aria-label="Toggle Enemy Left Princess Tower destroyed to unlock left pocket" title="Enemy Left Princess Tower (click to toggle destroyed)"></button>
-        <button type="button" class="tower enemy right-t" id="arena-tower-right" aria-pressed="false" aria-label="Toggle Enemy Right Princess Tower destroyed to unlock right pocket" title="Enemy Right Princess Tower (click to toggle destroyed)"></button>
-        <div class="river" aria-hidden="true"><i></i><i></i></div>
-        <div class="tower own left-t" title="Own Left Princess Tower" aria-hidden="true"></div>
-        <div class="tower own right-t" title="Own Right Princess Tower" aria-hidden="true"></div>
-        <div class="tower own king-t" title="Own King Tower" aria-hidden="true"></div>
-
+      <div id="arena" class="phone-mode" role="region" aria-label="Live phone arena with A1 to H6 deployment grid">
         <img id="capture" alt="Live Android phone screen" hidden>
 
         <div id="feed-state-card" class="feed-state-card" role="region" aria-live="polite" aria-labelledby="feed-state-title" hidden>
-          <span class="state-kicker mono" id="feed-state-kicker">OFFLINE</span>
-          <h3 id="feed-state-title">Phone Disconnected</h3>
-          <p id="feed-state-reason" class="muted">Select an ADB device or switch back to Simulation.</p>
+          <span class="state-kicker mono" id="feed-state-kicker">CONNECTING</span>
+          <h3 id="feed-state-title">Connecting to SM A266B…</h3>
+          <p id="feed-state-reason" class="muted">Ensure USB debugging is enabled on the phone.</p>
           <div class="actions">
-            <button type="button" id="feed-switch-sim" class="primary-btn">Switch to Simulation</button>
-            <button type="button" id="feed-open-setup" class="secondary">Open Device Setup</button>
+            <button type="button" id="feed-reconnect" class="primary-btn">Reconnect Phone</button>
           </div>
         </div>
 
@@ -119,9 +80,9 @@
         <div class="elixir-head">
           <div class="elixir-title-group">
             <label for="elixir">Elixir</label>
-            <span id="elixir-state-tag" class="elixir-state-tag" hidden>Unavailable</span>
+            <span id="elixir-state-tag" class="elixir-state-tag" hidden>Out of battle</span>
           </div>
-          <span id="amount" class="elixir-value mono" aria-live="polite">0.0 / 10</span>
+          <span id="amount" class="elixir-value mono" aria-live="polite">— / 10</span>
         </div>
         <div class="elixir-track">
           <meter id="elixir" min="0" max="10" value="0" aria-label="Elixir value" hidden></meter>
@@ -138,323 +99,123 @@
         </div>
       </div>
 
-      <div class="arena-meta-footer">
-        <div class="territory-toggles" role="group" aria-label="Opponent Princess Tower state">
-          <button type="button" id="tower-left-btn" class="mini-btn tower-toggle-btn" aria-pressed="false" title="Toggle Enemy Left Princess Tower destroyed (unlocks C1–D3)">L Tower</button>
-          <button type="button" id="tower-right-btn" class="mini-btn tower-toggle-btn" aria-pressed="false" title="Toggle Enemy Right Princess Tower destroyed (unlocks C4–D6)">R Tower</button>
-          <span id="card-rule-pill" class="rule-pill mono">Own Side</span>
-        </div>
-        <div class="arena-footer-right">
-          <span id="pointer-readout" class="pointer-pill mono">—</span>
-        </div>
+      <div class="arena-meta-footer minimal-footer">
+        <span class="muted small-label">Click cell to deploy · Shift+Click to draft · Right-hand card selects</span>
+        <span id="pointer-readout" class="pointer-pill mono">—</span>
       </div>
     </section>
 
-    <!-- RIGHT RAIL: CLEAN 2-TAB PRESENTATION WORKSPACE -->
+    <!-- RIGHT COLUMN: CLEAN PRESENTATION CONTROL DESK -->
     <div class="workspace-col">
-      <nav class="tab-bar tab-bar-2" role="tablist" aria-label="Controller sections">
-        <button type="button" id="tab-play" class="tab-btn active" data-tab="play" role="tab" aria-selected="true" aria-controls="panel-play" tabindex="0">Play</button>
-        <button type="button" id="tab-phone" class="tab-btn" data-tab="phone" role="tab" aria-selected="false" aria-controls="panel-phone" tabindex="-1">
-          Device &amp; Stats <span id="tab-phone-dot" class="tab-dot" aria-hidden="true"></span>
-        </button>
-      </nav>
-
-      <!-- TAB 1: PLAY (FOCUSED DEMO STAGE) -->
-      <div id="panel-play" class="tab-panel" data-panel="play" role="tabpanel" aria-labelledby="tab-play" tabindex="0">
-        <section class="play-command-card">
-          <form id="command" class="composer-form">
-            <div class="composer-label-row">
-              <label for="text" class="composer-label">Voice &amp; Command</label>
-              <span class="shortcut-inline muted"><kbd>Space</kbd> talk · <kbd>1–4</kbd> card</span>
-            </div>
-            <div class="command-bar">
-              <input id="text" maxlength="500" placeholder="Knight E3, then Fireball B5" autocomplete="off" required>
-              <button type="submit" class="primary-btn send-btn">Send</button>
-            </div>
-          </form>
-
-          <div class="voice-controls-row">
-            <button type="button" id="ptt" class="voice-btn" aria-label="Hold to talk (or hold Space)">
-              <span class="voice-dot" aria-hidden="true"></span>
-              Hold to Talk
-              <kbd class="kbd-inline">Space</kbd>
-            </button>
-            <button type="button" id="listen-toggle" class="voice-btn" aria-pressed="false" aria-label="Toggle continuous microphone listening">
-              Continuous: Off
-            </button>
-            <button type="button" id="audio-settings-btn" class="icon-btn" title="Microphone &amp; voice options" aria-label="Microphone and speech settings" aria-expanded="false" aria-controls="audio-settings-pop">
-              <span aria-hidden="true">⚙</span>
-            </button>
+      <!-- 1. VOICE & COMMAND CARD -->
+      <section class="play-command-card" aria-label="Voice and command controls">
+        <form id="command" class="composer-form">
+          <div class="composer-label-row">
+            <label for="text" class="composer-label">Voice &amp; Command</label>
+            <span class="shortcut-inline muted"><kbd>Space</kbd> talk · <kbd>1–4</kbd> card</span>
           </div>
-
-          <div id="audio-settings-pop" class="settings-drawer" hidden>
-            <div class="settings-grid">
-              <label class="field-stack">
-                <span class="field-caption">Microphone device</span>
-                <select id="mic" aria-label="Microphone device"><option value="">Default microphone</option></select>
-              </label>
-              <div class="field-stack">
-                <span class="field-caption">Speech engine</span>
-                <span id="speech-engine-value" class="mono engine-pill">Vosk (offline)</span>
-              </div>
-            </div>
-            <div class="settings-footer">
-              <label class="toggle-pill"><input type="checkbox" id="tts-toggle"> Spoken TTS</label>
-              <label class="toggle-pill"><input type="checkbox" id="wake-toggle"> Wake word</label>
-              <button id="mute" type="button" class="mini-btn" disabled>Mute Mic</button>
-            </div>
+          <div class="command-bar">
+            <input id="text" maxlength="500" placeholder="Knight E3, then Fireball B5" autocomplete="off" required>
+            <button type="submit" class="primary-btn send-btn">Send</button>
           </div>
+        </form>
 
-          <div class="voice-telemetry-box">
-            <div class="mic-meter-row">
-              <label for="mic-level" class="muted small-label">Mic</label>
-              <progress id="mic-level" max="100" value="0" aria-label="Microphone input level"></progress>
-              <span id="mic-level-val" class="mono muted small-label">0%</span>
-            </div>
-            <div class="transcript-row">
-              <div class="transcript-main">
-                <span class="muted small-label">Heard</span>
-                <span id="transcript" class="transcript-text" aria-live="polite">—</span>
-                <span id="asr-conf-pill" class="asr-conf-pill mono" hidden></span>
-              </div>
-              <span id="lifecycle-chip" class="lifecycle-chip" role="status" aria-live="polite">Idle</span>
-            </div>
-            <p id="error" role="alert" aria-live="assertive"></p>
+        <div class="voice-controls-row">
+          <button type="button" id="ptt" class="voice-btn" aria-label="Hold to talk (or hold Space)">
+            <span class="voice-dot" aria-hidden="true"></span>
+            Hold to Talk
+            <kbd class="kbd-inline">Space</kbd>
+          </button>
+          <button type="button" id="listen-toggle" class="voice-btn" aria-pressed="false" aria-label="Toggle continuous microphone listening">
+            Continuous: Off
+          </button>
+          <button type="button" id="audio-settings-btn" class="icon-btn" title="Device, Mic &amp; Demo Options" aria-label="Device, microphone and demo settings" aria-expanded="false" aria-controls="audio-settings-pop">
+            <span aria-hidden="true">⚙</span>
+          </button>
+        </div>
+
+        <div id="audio-settings-pop" class="settings-drawer" hidden>
+          <div class="settings-grid">
+            <label class="field-stack">
+              <span class="field-caption">Microphone</span>
+              <select id="mic" aria-label="Microphone device"><option value="">Default microphone</option></select>
+            </label>
+            <label class="field-stack">
+              <span class="field-caption">Phone Device</span>
+              <select id="device" aria-label="Android device"><option value="">SM A266B</option></select>
+            </label>
           </div>
+          <div class="settings-footer">
+            <label class="toggle-pill"><input type="checkbox" id="tts-toggle"> Spoken TTS</label>
+            <label class="toggle-pill"><input type="checkbox" id="wake-toggle"> Wake word</label>
+            <button type="button" id="reconnect-btn" class="mini-btn">Reconnect Phone</button>
+            <button type="button" id="dry-toggle-btn" class="mini-btn" aria-pressed="false">Dry Run: Off</button>
+          </div>
+          <p id="devices-status" class="muted small-label" role="status" aria-live="polite"></p>
+        </div>
 
-          <div id="ai-tactical-bar" class="ai-tactical-bar">
-            <div class="ai-tactical-info">
-              <span id="ai-threat-pill" class="threat-pill mono">No threats</span>
-              <span id="ai-suggest-text" class="ai-suggest-text">Waiting for enemy or 9+ elixir</span>
+        <div class="voice-telemetry-box">
+          <div class="mic-meter-row">
+            <label for="mic-level" class="muted small-label">Mic</label>
+            <progress id="mic-level" max="100" value="0" aria-label="Microphone input level"></progress>
+            <span id="mic-level-val" class="mono muted small-label">0%</span>
+          </div>
+          <div class="transcript-row">
+            <div class="transcript-main">
+              <span class="muted small-label">Heard</span>
+              <span id="transcript" class="transcript-text" aria-live="polite">—</span>
+              <span id="asr-conf-pill" class="asr-conf-pill mono" hidden></span>
             </div>
-            <div class="ai-tactical-actions">
-              <button type="button" id="ai-play-btn" class="mini-btn primary-subtle" disabled>Play AI</button>
-              <button type="button" id="ai-auto-btn" class="mini-btn" aria-pressed="false" title="Automatically deploy tactical counters when enemies appear">Auto: Off</button>
-            </div>
+            <span id="lifecycle-chip" class="lifecycle-chip" role="status" aria-live="polite">Idle</span>
           </div>
+          <p id="error" role="alert" aria-live="assertive"></p>
+        </div>
+      </section>
 
-          <div class="presets-wrap">
-            <div class="presets-head">
-              <span class="muted small-label">Quick Plays</span>
-              <button type="button" class="mini-btn danger-subtle" data-cmd="Cancel the next command" id="cancel-next-btn">Cancel Next</button>
-            </div>
-            <div class="presets" id="presets-row" role="group" aria-label="Recent commands"></div>
-            <div class="presets macros-chips" id="macros-row" role="group" aria-label="Saved voice macros"></div>
+      <!-- 2. AI TACTICAL DEFENSE CARD -->
+      <section aria-label="AI Tactical Defense">
+        <div id="ai-tactical-bar" class="ai-tactical-bar">
+          <div class="ai-tactical-info">
+            <span id="ai-threat-pill" class="threat-pill mono">No threats</span>
+            <span id="ai-suggest-text" class="ai-suggest-text">Waiting for enemy threat or 9+ elixir</span>
           </div>
-        </section>
-
-        <section id="queue-card" class="queue-card collapsed" aria-labelledby="queue-heading">
-          <div class="section-title queue-header">
-            <div class="queue-summary-left">
-              <h2 id="queue-heading">Action Queue</h2>
-              <span id="pending" class="muted mono" aria-live="polite">empty</span>
-            </div>
-            <div class="actions">
-              <button id="toggle-history" type="button" class="mini-btn" aria-expanded="false" aria-controls="history">History (0)</button>
-              <button id="clear" type="button" class="mini-btn" hidden>Clear</button>
-            </div>
+          <div class="ai-tactical-actions">
+            <button type="button" id="ai-play-btn" class="mini-btn primary-subtle" disabled>Play AI</button>
+            <button type="button" id="ai-auto-btn" class="mini-btn" aria-pressed="false" title="Automatically deploy tactical counters when enemies appear">Auto: Off</button>
           </div>
-          <ul id="active-queue-list" class="active-queue-list" aria-label="Pending actions" hidden></ul>
-          <ol id="history" aria-label="Executed command history" hidden></ol>
-        </section>
-      </div>
+        </div>
+      </section>
 
-      <!-- TAB 2: DEVICE & STATS -->
-      <div id="panel-phone" class="tab-panel" data-panel="phone" role="tabpanel" aria-labelledby="tab-phone" tabindex="0" hidden>
-        <section id="step-connect">
-          <div class="section-title">
-            <h2>Phone Connection</h2>
-            <span id="phone-badge" class="sub-label mono">No phone connected</span>
+      <!-- 3. QUICK PLAYS & LIVE ACTION QUEUE -->
+      <section id="queue-card" class="queue-card collapsed" aria-labelledby="queue-heading">
+        <div class="presets-wrap">
+          <div class="presets-head">
+            <span class="muted small-label">Quick Plays</span>
+            <button type="button" class="mini-btn danger-subtle" data-cmd="Cancel the next command" id="cancel-next-btn">Cancel Next</button>
           </div>
-          <form id="controller" class="actions">
-            <label class="sr-only" for="device">USB or wireless ADB device</label>
-            <select id="device" aria-label="Android device" required><option value="">Select USB / ADB device</option></select>
-            <button type="submit" class="primary-btn">Connect</button>
-            <button type="button" id="disconnect" class="secondary">Disconnect</button>
-            <button type="button" id="refresh" class="secondary">Refresh</button>
-          </form>
-          <p id="devices-status" class="muted" role="status" aria-live="polite"></p>
-          <p id="live-gate-hint" class="gate-hint" hidden></p>
-        </section>
+          <div class="presets" id="presets-row" role="group" aria-label="Recent commands"></div>
+          <div class="presets macros-chips" id="macros-row" role="group" aria-label="Saved voice macros"></div>
+        </div>
 
-        <section id="simulation-section">
-          <div class="section-title">
-            <h2>Simulation Controls</h2>
-            <span class="muted">Active in Simulation mode</span>
+        <div class="section-title queue-header queue-sep">
+          <div class="queue-summary-left">
+            <h2 id="queue-heading">Action Queue</h2>
+            <span id="pending" class="muted mono" aria-live="polite">empty</span>
           </div>
-          <form id="simulation" class="actions">
-            <label class="toggle-pill"><input type="checkbox" id="active" checked> Match active</label>
-            <label class="toggle-pill"><input type="checkbox" id="connected" checked> Connected</label>
-            <label class="toggle-pill"><input type="checkbox" id="sim-left-down"> L Tower down</label>
-            <label class="toggle-pill"><input type="checkbox" id="sim-right-down"> R Tower down</label>
-            <label class="elixir-input">Elixir <input id="set-elixir" type="number" min="0" max="10" step="1" value="8" required></label>
-            <button type="submit" class="primary-btn">Apply</button>
-          </form>
-          <div class="actions sim-threat-row">
-            <label class="sr-only" for="sim-enemy-zone">Simulated enemy threat zone</label>
-            <select id="sim-enemy-zone" aria-label="Simulated enemy threat cell">
-              <option value="">No enemy threats</option>
-              <option value="D2">Enemy at D2 (Left Bridge)</option>
-              <option value="D5">Enemy at D5 (Right Bridge)</option>
-              <option value="F2">Enemy push at F2</option>
-              <option value="F5">Enemy push at F5</option>
-              <option value="E3">Enemy at E3 (Mid Left)</option>
-            </select>
-            <button type="button" id="sim-enemy-apply" class="secondary">Set Enemy</button>
+          <div class="actions">
+            <button id="toggle-history" type="button" class="mini-btn" aria-expanded="false" aria-controls="history">History (0)</button>
+            <button id="clear" type="button" class="mini-btn" hidden>Clear</button>
           </div>
-        </section>
-
-        <section>
-          <div class="section-title">
-            <h2>Live Telemetry</h2>
-            <span id="state-updated" class="muted mono timestamp">—</span>
-          </div>
-          <div id="metrics-hero" class="metrics-hero"></div>
-          <div id="metrics-grid" class="metrics-grid"></div>
-        </section>
-
-        <section>
-          <div class="section-title">
-            <h2>Event Log</h2>
-            <div class="filter-pills" role="group" aria-label="Filter events">
-              <button type="button" class="mini-btn active" data-filter="all" aria-pressed="true">All</button>
-              <button type="button" class="mini-btn" data-filter="commands" aria-pressed="false">Commands</button>
-              <button type="button" class="mini-btn" data-filter="errors" aria-pressed="false">Errors</button>
-              <button type="button" class="mini-btn" data-filter="vision" aria-pressed="false">Vision</button>
-            </div>
-          </div>
-          <ol id="event-log" class="event-log" aria-live="polite" aria-label="Timestamped events"></ol>
-        </section>
-
-        <section id="phone-stepper-section">
-          <details class="advanced-fold">
-            <summary><strong>Advanced · Calibration, Cards, Macros &amp; Wireless ADB</strong></summary>
-            <div class="advanced-stack">
-              <div class="feed-toggles" id="feed-toggles">
-                <label class="toggle-pill"><input type="checkbox" id="debug-feed"> Vision boxes</label>
-                <label class="toggle-pill"><input type="checkbox" id="show-phone-markers" checked> Arena markers</label>
-              </div>
-
-              <form id="adb-connect-form" class="actions adb-connect-row">
-                <label class="sr-only" for="adb-address">Wireless or emulator ADB address</label>
-                <input id="adb-address" placeholder="Wireless ADB IP:Port (e.g. 192.168.1.40:5555)" aria-label="Wireless or emulator ADB address">
-                <button type="submit" class="secondary">ADB Connect</button>
-              </form>
-
-              <div class="stepper-bar" id="setup-stepper" role="navigation" aria-label="Phone setup steps">
-                <button type="button" class="step-pill" id="step-1" data-step="step-connect"><span class="mono">1</span> Connect</button>
-                <button type="button" class="step-pill" id="step-2" data-step="step-calibrate"><span class="mono">2</span> Calibrate</button>
-                <button type="button" class="step-pill" id="step-3" data-step="step-teach"><span class="mono">3</span> Cards</button>
-                <button type="button" class="step-pill" id="step-4" data-step="step-verify"><span class="mono">4</span> Verify</button>
-              </div>
-
-              <div class="step-block" id="step-calibrate">
-                <div class="section-title">
-                  <h3>Calibrate Regions &amp; Battle HUD</h3>
-                  <div class="actions">
-                    <button id="freeze-frame" type="button" class="primary-btn">Freeze frame</button>
-                    <button id="close-frame" type="button" class="secondary" hidden>Close</button>
-                    <button id="reset-calibration" type="button" class="mini-btn">Reset defaults</button>
-                  </div>
-                </div>
-                <div id="calibration-checklist" class="checklist"></div>
-                <div id="calibration-controls" hidden>
-                  <div class="actions cal-toolbar">
-                    <label class="sr-only" for="calibration-region">Calibration region tool</label>
-                    <select id="calibration-region" aria-label="Calibration tool">
-                      <option value="arena">Drag: Playable arena</option>
-                      <option value="card-row">Drag: Card row (auto-split 4 slots)</option>
-                      <option value="slot-1">Drag: Hand slot 1</option>
-                      <option value="slot-2">Drag: Hand slot 2</option>
-                      <option value="slot-3">Drag: Hand slot 3</option>
-                      <option value="slot-4">Drag: Hand slot 4</option>
-                      <option value="elixir">Drag: Full elixir track</option>
-                      <option value="elixir-color">Click: Sample filled elixir color (HSV)</option>
-                      <option value="battle">Drag: Static battle HUD detail</option>
-                    </select>
-                    <button id="save-region" type="button" class="primary-btn" disabled>Save region</button>
-                  </div>
-                  <div id="calibration-image">
-                    <img id="frozen-frame" alt="Frozen phone screen for calibration" draggable="false">
-                    <div id="calibration-overlays"></div>
-                    <div id="selection-box" hidden></div>
-                  </div>
-                </div>
-                <p id="calibration-status" class="muted" aria-live="polite"></p>
-              </div>
-
-              <div class="step-block" id="step-teach">
-                <div class="section-title">
-                  <h3>Card Templates</h3>
-                  <span id="taught-count-pill" class="muted mono">0 cards</span>
-                </div>
-                <form id="teach-card" class="actions">
-                  <label class="sr-only" for="teach-slot">Hand slot number</label>
-                  <select id="teach-slot" aria-label="Card slot">
-                    <option value="1">Slot 1</option><option value="2">Slot 2</option>
-                    <option value="3">Slot 3</option><option value="4">Slot 4</option>
-                  </select>
-                  <label class="sr-only" for="teach-name">Card name to teach</label>
-                  <select id="teach-name" aria-label="Card to teach" required></select>
-                  <button type="submit" id="teach-submit-btn" class="primary-btn" disabled>Teach card</button>
-                </form>
-                <div id="taught-cards" class="taught-cards"></div>
-              </div>
-
-              <div class="step-block" id="step-verify">
-                <div class="section-title">
-                  <h3>Readiness Checks</h3>
-                  <button type="button" id="verify-dry-run" class="secondary">Test Dry Run</button>
-                </div>
-                <ul id="verify-checklist" class="verify-checklist"></ul>
-                <p id="verify-summary" class="muted" role="status" aria-live="polite"></p>
-              </div>
-
-              <div class="step-block">
-                <div class="section-title">
-                  <h3>Custom Voice Macros</h3>
-                  <button type="button" id="toggle-macro-editor" class="mini-btn" aria-expanded="false" aria-controls="macro-editor">Edit Macros</button>
-                </div>
-                <div id="macro-editor" class="macro-editor" hidden>
-                  <form id="macro-form" class="macro-form">
-                    <div class="macro-inputs">
-                      <label class="sr-only" for="macro-name">Macro name</label>
-                      <input id="macro-name" placeholder="Macro name (e.g. hog push)" aria-label="Macro name" required>
-                      <label class="sr-only" for="macro-expansion">Macro steps command</label>
-                      <input id="macro-expansion" placeholder="Knight left bridge, then Archers behind king tower" aria-label="Macro commands" required>
-                    </div>
-                    <div class="macro-preview-box">
-                      <span class="muted small-label">Timed steps preview:</span>
-                      <ol id="macro-steps-preview" class="macro-steps-preview"></ol>
-                    </div>
-                    <div class="actions">
-                      <button type="submit" class="primary-btn">Save Macro</button>
-                      <button type="button" id="macro-cancel-edit" class="secondary">Close</button>
-                      <span id="macro-status" class="muted" role="status" aria-live="polite"></span>
-                    </div>
-                  </form>
-                  <ul id="macro-list" class="macro-list"></ul>
-                </div>
-              </div>
-
-              <div class="calib-wrap">
-                <label for="calib-json">Calibration JSON (<code class="mono">data/calibration.json</code>)</label>
-                <textarea id="calib-json" rows="6" class="mono"></textarea>
-                <div class="actions">
-                  <button type="button" id="load-calib" class="secondary">Reload</button>
-                  <button type="button" id="save-calib" class="primary-btn">Save Calibration</button>
-                </div>
-              </div>
-            </div>
-          </details>
-        </section>
-      </div>
+        </div>
+        <ul id="active-queue-list" class="active-queue-list" aria-label="Pending actions" hidden></ul>
+        <ol id="history" aria-label="Executed command history" hidden></ol>
+      </section>
     </div>
   </main>
 
   <dialog id="live-dialog" class="live-dialog" aria-modal="true" aria-labelledby="live-dialog-title" aria-describedby="live-dialog-desc">
     <h2 id="live-dialog-title">Arm Live Phone Input?</h2>
-    <p id="live-dialog-desc" class="muted">Live mode dispatches real ADB touches to your connected phone. All prerequisites must pass before arming:</p>
+    <p id="live-dialog-desc" class="muted">Live mode dispatches real ADB touches to SM A266B.</p>
     <ul id="live-preflight-list" class="preflight-list"></ul>
     <p id="live-dialog-error" class="error-inline"></p>
     <div class="actions dialog-actions">

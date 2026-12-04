@@ -1,4 +1,4 @@
-/** Core dashboard orchestrator: reusable components, WAI-ARIA tabs, render loop, shortcuts, and WebSocket stream. */
+/** Streamlined live dashboard orchestrator: hand slots, header status, render loop, shortcuts, and WebSocket. */
 function buildCardSlot(card, elixir, isSelected) {
   const isUntaught = card.card == null && card.cost == null;
   const unaffordable = card.cost != null && elixir < card.cost;
@@ -21,10 +21,7 @@ function buildCardSlot(card, elixir, isSelected) {
     );
   } else {
     btn.disabled = true;
-    btn.setAttribute(
-      "aria-label",
-      isUntaught ? `Slot ${card.slot}: untaught card slot` : `Slot ${card.slot}: low recognition confidence`
-    );
+    btn.setAttribute("aria-label", isUntaught ? `Slot ${card.slot}: untaught card slot` : `Slot ${card.slot}: low recognition confidence`);
   }
 
   const top = item("div", "", "card-top");
@@ -32,8 +29,7 @@ function buildCardSlot(card, elixir, isSelected) {
   if (card.cost != null) top.append(item("span", String(card.cost), "card-cost"));
   btn.append(top);
   btn.append(item("div", card.card ?? "Unknown", "card-name"));
-  const confLabel = isUntaught ? "Untaught slot" : card.card == null ? "Low conf" : `${confPct}% conf`;
-  btn.append(item("div", confLabel, "card-conf"));
+  btn.append(item("div", isUntaught ? "Untaught" : card.card == null ? "Low conf" : `${confPct}%`, "card-conf"));
 
   if (card.cost != null && card.cost > 0) {
     const pct = Math.min(100, Math.max(0, (elixir / card.cost) * 100));
@@ -65,8 +61,7 @@ function buildQueueRow(cmd, mode, state, isCurrent, waitRemaining, waitTimeout) 
   let pillCls = isCurrent ? "deploying" : "queued";
   if (waitingElixir) {
     const rem = waitRemaining != null ? waitRemaining.toFixed(1) : Math.min(waitTimeout || 8, Math.max(0, (needCost - state.elixir) * 2.8)).toFixed(1);
-    const total = (waitTimeout || 8).toFixed(0);
-    pillText = `WAITING ELIXIR · ${rem}s / ${total}s`;
+    pillText = `WAITING ELIXIR · ${rem}s / ${(waitTimeout || 8).toFixed(0)}s`;
     pillCls = "waiting";
   } else if (isCurrent && mode === "Dry Run") {
     pillText = "DRY PREVIEW";
@@ -75,152 +70,6 @@ function buildQueueRow(cmd, mode, state, isCurrent, waitRemaining, waitTimeout) 
   li.append(left, item("span", pillText, `queue-status-pill ${pillCls}`));
   return li;
 }
-
-function buildMetricBox(label, value, sub, hero = false) {
-  const box = item("div", "", hero ? "metric-hero-box" : "metric-box");
-  box.append(item("span", label, "metric-label"), item("strong", value, "metric-value"), item("span", sub, "metric-sub"));
-  return box;
-}
-
-/* ---------------- TABS & ACCESSIBILITY NAVIGATION ---------------- */
-function switchTab(target) {
-  document.querySelectorAll(".tab-btn").forEach(b => {
-    const active = b.dataset.tab === target;
-    b.classList.toggle("active", active);
-    b.setAttribute("aria-selected", String(active));
-    b.tabIndex = active ? 0 : -1;
-  });
-  document.querySelectorAll(".tab-panel").forEach(panel => {
-    panel.hidden = panel.dataset.panel !== target;
-  });
-  safeStorageSet("acr_tab", target);
-  if (latestData) renderMarkers(latestData);
-}
-
-const tabButtons = [...document.querySelectorAll(".tab-btn")];
-tabButtons.forEach((btn, idx) => {
-  btn.onclick = () => {
-    switchTab(btn.dataset.tab);
-    announce(`Switched to ${btn.textContent.trim()} tab.`);
-  };
-  btn.addEventListener("keydown", event => {
-    let next = -1;
-    if (event.key === "ArrowRight") next = (idx + 1) % tabButtons.length;
-    else if (event.key === "ArrowLeft") next = (idx - 1 + tabButtons.length) % tabButtons.length;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = tabButtons.length - 1;
-    if (next >= 0) {
-      event.preventDefault();
-      switchTab(tabButtons[next].dataset.tab);
-      tabButtons[next].focus();
-    }
-  });
-});
-
-const savedTab = safeStorageGet("acr_tab");
-if (savedTab && document.querySelector(`.tab-btn[data-tab="${savedTab}"]`)) switchTab(savedTab);
-
-byId("feed-switch-sim").onclick = handle(() => post("mode", {mode: "Simulation"}));
-byId("feed-open-setup").onclick = () => switchTab("phone");
-byId("battle-strip-action").onclick = () => switchTab("phone");
-byId("verify-dry-run").onclick = handle(async () => {
-  await submitCommandText(`${activeCardName()} E3`);
-  switchTab("play");
-});
-
-/* ---------------- MODE SWITCHER, LIVE MODAL & EMERGENCY STOP ---------------- */
-const liveDialog = byId("live-dialog");
-let liveModalTrigger = null;
-
-function liveBlockers(data) {
-  const blockers = [];
-  if (!data?.live_input_enabled) blockers.push("ALLOW_LIVE_INPUT=1 disabled");
-  if (!(byId("device").value || data?.device_serial)) blockers.push("No ADB device");
-  if (!data?.battle_reference) blockers.push("Battle HUD untaught");
-  if (!Object.keys(data?.taught_cards || {}).length) blockers.push("0 card templates");
-  return blockers;
-}
-
-function openLiveConfirmModal(triggerEl = document.activeElement) {
-  liveModalTrigger = triggerEl || document.activeElement;
-  const data = latestData || {};
-  const serial = data.device_serial || byId("device").value;
-  const taughtCount = Object.keys(data.taught_cards || {}).length;
-  const checks = [
-    [Boolean(data.live_input_enabled), "ALLOW_LIVE_INPUT=1 enabled in environment", "Blocked: start server with ALLOW_LIVE_INPUT=1"],
-    [Boolean(serial), `ADB device selected (${data.device_model || serial})`, "Blocked: connect an Android device in Phone & Setup"],
-    [Boolean(data.battle_reference) && taughtCount > 0, `Battle HUD & ${taughtCount} card template(s) taught`, "Blocked: teach Battle HUD and at least 1 card in Dry Run first"],
-    [Boolean(data.mode !== "Simulation" && data.state?.match_active), "Active battle foregrounded on phone", "Notice: open a Clash Royale battle before sending Live taps"],
-  ];
-  byId("live-preflight-list").replaceChildren(...checks.map(([ok, okText, warnText]) =>
-    item("li", (ok ? "✓ " : "⚠ ") + (ok ? okText : warnText), ok ? "ok" : "warn")
-  ));
-  const blockers = liveBlockers(data);
-  byId("live-confirm").disabled = blockers.length > 0;
-  byId("live-dialog-error").textContent = blockers.length ? `Cannot arm Live: ${blockers.join(" · ")}.` : "";
-  if (typeof liveDialog.showModal === "function") liveDialog.showModal();
-}
-
-liveDialog.addEventListener("close", () => {
-  if (liveModalTrigger && typeof liveModalTrigger.focus === "function") liveModalTrigger.focus();
-  liveModalTrigger = null;
-});
-
-byId("live-cancel").onclick = () => liveDialog.close();
-byId("live-confirm").onclick = async () => {
-  byId("live-dialog-error").textContent = "";
-  try {
-    let state;
-    if (latestData?.mode === "Simulation") {
-      const serial = byId("device").value || selectedPhone;
-      if (!serial) throw new Error("Select a phone or emulator in Phone & Setup first.");
-      state = await post("controller/connect", {serial, mode: "Live"});
-    } else {
-      state = await post("mode", {mode: "Live"});
-    }
-    liveDialog.close();
-    render(state);
-  } catch (error) {
-    byId("live-dialog-error").textContent = error.message;
-  }
-};
-
-document.querySelectorAll(".seg-btn").forEach(btn => {
-  btn.onclick = async () => {
-    const targetMode = btn.dataset.mode;
-    if (!latestData || latestData.mode === targetMode) return;
-    byId("error").textContent = "";
-    if (targetMode === "Live") {
-      openLiveConfirmModal(btn);
-      return;
-    }
-    try {
-      if (targetMode === "Simulation") {
-        render(await post("mode", {mode: "Simulation"}));
-      } else if (targetMode === "Dry Run") {
-        if (latestData.mode === "Live") {
-          render(await post("mode", {mode: "Dry Run"}));
-        } else {
-          const serial = byId("device").value || selectedPhone;
-          if (!serial) {
-            switchTab("phone");
-            byId("devices-status").textContent = "Select or connect a phone/emulator to enter Dry Run.";
-            return;
-          }
-          render(await post("controller/connect", {serial, mode: "Dry Run"}));
-        }
-      }
-    } catch (error) {
-      byId("error").textContent = formatError(error.message);
-      switchTab("phone");
-    }
-  };
-});
-
-byId("stop").onclick = handle(() => post("emergency-stop"));
-byId("resume").onclick = handle(() => post("resume"));
-byId("clear").onclick = handle(() => post("queue/clear"));
-byId("mute").onclick = handle(() => post("listening/stop"));
 
 function historyLabel(row) {
   if (row.status === "success") return "VERIFIED";
@@ -231,90 +80,71 @@ function historyLabel(row) {
   return row.status.toUpperCase();
 }
 
+const liveDialog = byId("live-dialog");
+let liveModalTrigger = null;
+liveDialog.addEventListener("close", () => {
+  if (liveModalTrigger && typeof liveModalTrigger.focus === "function") liveModalTrigger.focus();
+  liveModalTrigger = null;
+});
+byId("live-cancel").onclick = () => liveDialog.close();
+byId("live-confirm").onclick = async () => {
+  try {
+    render(await reconnectPhone("Live"));
+    liveDialog.close();
+  } catch (error) {
+    byId("live-dialog-error").textContent = error.message;
+  }
+};
+
+byId("stop").onclick = handle(() => post("emergency-stop"));
+byId("resume").onclick = handle(() => post("resume"));
+byId("clear").onclick = handle(() => post("queue/clear"));
+
 /* ---------------- MODULAR SECTION RENDERERS ---------------- */
 function renderTopBar(data, phoneMode) {
   const {state} = data;
   byId("topbar").classList.toggle("stopped", data.stopped);
   byId("stop-banner-label").hidden = !data.stopped;
   byId("resume").hidden = !data.stopped;
-  const badge = byId("mode-badge");
-  badge.textContent = data.stopped ? "STOPPED" : data.mode;
-  badge.classList.toggle("live", data.mode === "Live" || data.stopped);
 
-  document.querySelectorAll(".seg-btn").forEach(btn => {
-    const active = btn.dataset.mode === data.mode;
-    btn.classList.toggle("active", active);
-    btn.setAttribute("aria-pressed", String(active));
-  });
+  const phoneLabel = phoneMode ? (data.device_model || data.device_serial || "Phone") : "Phone Offline";
+  const color = data.stopped ? "red" : (phoneMode && state.connected ? (state.match_active ? "green" : "amber") : "amber");
+  const suffix = data.stopped ? "STOPPED"
+    : !phoneMode ? "Tap Reconnect Phone"
+      : !state.connected ? "Reconnecting…"
+        : state.match_active ? "Live Battle"
+          : "Standby";
+  setStatusChip("dot-phone", "status-phone", color, `${data.mode} · ${phoneLabel} · ${suffix}`);
 
-  const blockers = liveBlockers(data);
-  const gatePill = byId("live-gate-pill");
-  gatePill.hidden = !(data.mode !== "Live" && blockers.length);
-  if (!gatePill.hidden) gatePill.textContent = `Live gated: ${blockers[0]}`;
-
-  const phoneLabel = phoneMode ? (data.device_model || data.device_serial || "Phone") : "Simulation";
-  setStatusChip("dot-phone", "status-phone", state.connected ? (phoneMode ? "green" : "blue") : "amber",
-    phoneMode ? (state.connected ? `${phoneLabel} · Connected` : `${phoneLabel} · Disconnected`) : "Simulation");
-  setStatusChip("dot-vision", "status-vision", !phoneMode ? (state.match_active ? "blue" : "amber") : (state.match_active ? "green" : "amber"),
-    !phoneMode ? (state.match_active ? "Arena Ready" : "Sim Paused") : state.match_active ? "Battle Active" : data.battle_reference ? "Out of Battle" : "Needs HUD");
-  setStatusChip("dot-mic", "status-mic", data.stopped ? "red" : data.listening ? "green" : "blue",
-    data.stopped ? "STOPPED" : data.listening ? "Mic Listening" : "Mic Ready");
-
-  byId("tab-phone-dot").className = "tab-dot" + (phoneMode && state.connected ? (data.mode === "Live" ? " live" : " on") : "");
+  const dryBtn = byId("dry-toggle-btn");
+  if (dryBtn) {
+    const isDry = data.mode === "Dry Run";
+    dryBtn.textContent = isDry ? "Dry Run: On" : "Dry Run: Off";
+    dryBtn.setAttribute("aria-pressed", String(isDry));
+  }
 }
 
-function renderArenaAndHand(data, phoneMode, showPhone) {
+function renderArenaSection(data, phoneMode) {
   const {state} = data;
-  byId("feed-heading").textContent = showPhone ? "Phone Mirror" : "Simulated Arena";
-  byId("mode").textContent = data.mode;
-  byId("feed-source-switch").hidden = !phoneMode;
-  byId("mouse-mode-switch").hidden = !showPhone;
-  byId("feed-toggles").hidden = !showPhone;
-  byId("arena").classList.toggle("touch-active", showPhone && mouseMode === "touch");
-  byId("arena").classList.toggle("phone-mode", showPhone);
-  byId("state-updated").textContent = new Date(state.timestamp * 1000).toLocaleTimeString();
+  byId("feed-heading").textContent = phoneMode ? (data.device_model || "Phone Mirror") : "Arena";
+  byId("mouse-mode-switch").hidden = !phoneMode;
+  byId("arena").classList.toggle("touch-active", phoneMode && mouseMode === "touch");
 
   const pill = byId("stream-pill");
-  if (!phoneMode) {
-    pill.textContent = state.connected ? "Mock Engine · Live" : "Mock Disconnected";
-    pill.className = "stream-pill mono" + (state.match_active ? " battle" : " warn");
-  } else {
-    const fpsText = data.capture_fps ? ` · ${data.capture_fps} fps` : "";
-    pill.textContent = (data.capture_source || (data.frame_available ? "Snapshot" : "Connecting")) + fpsText;
-    pill.className = "stream-pill mono" + (state.match_active ? " battle" : !data.frame_available ? " warn" : "");
-  }
+  const fpsText = data.capture_fps ? ` · ${data.capture_fps} fps` : "";
+  pill.textContent = phoneMode ? `${data.capture_source || "Video"}${fpsText}` : "Disconnected";
+  pill.className = "stream-pill mono" + (state.match_active ? " battle" : !data.frame_available ? " warn" : "");
 
-  const strip = byId("battle-strip");
-  strip.hidden = !(phoneMode && state.connected && data.frame_available && !state.match_active);
-  if (!strip.hidden) {
-    byId("battle-strip-text").textContent = data.battle_reference
-      ? "Out of battle — Live deploys held until Clash Royale enters a match."
-      : "Battle HUD untaught — freeze a battle frame in Step 2 to enable match detection.";
-    byId("battle-strip-action").textContent = data.battle_reference ? "Setup" : "Teach HUD";
-  }
-
-  const showUnavailable = showPhone && !data.frame_available;
+  const showUnavailable = !phoneMode || !data.frame_available;
   byId("feed-state-card").hidden = !showUnavailable;
   if (showUnavailable) {
-    const disc = !state.connected && data.controller_error;
-    byId("feed-state-kicker").textContent = disc ? "DISCONNECTED" : data.controller_error ? "CAPTURE UNAVAILABLE" : "CONNECTING";
-    byId("feed-state-title").textContent = disc ? "Phone Disconnected" : data.controller_error ? "Video Stream Unavailable" : "Connecting to Phone Feed…";
-    byId("feed-state-reason").textContent = data.controller_error || "Starting ADB/scrcpy capture stream from Android device.";
+    byId("feed-state-kicker").textContent = phoneMode ? "CONNECTING" : "DISCONNECTED";
+    byId("feed-state-title").textContent = phoneMode ? "Connecting to SM A266B…" : "Phone Not Connected";
+    byId("feed-state-reason").textContent = data.controller_error || "Plug in SM A266B over USB and click Reconnect Phone.";
   }
 
   byId("hand").replaceChildren(...state.hand.map(card => buildCardSlot(card, state.elixir, Boolean(card.card && selectedCard === card.card))));
   renderTerritoryState(data);
-
-  const threats = state.enemy_threats || [];
-  byId("ai-threat-pill").classList.toggle("active", threats.length > 0);
-  byId("ai-threat-pill").textContent = threats.length ? `Enemy: ${threats.map(t => t.zone).join(", ")}` : "No threats";
-  const rec = data.ai_suggestion;
-  byId("ai-suggest-text").textContent = rec ? `${rec.card} → ${rec.zone} · ${rec.reason}` : "Waiting for enemy threat or 9+ elixir";
-  byId("ai-play-btn").disabled = !rec || data.stopped;
-  const autoOn = Boolean(data.auto_counter);
-  byId("ai-auto-btn").classList.toggle("auto-on", autoOn);
-  byId("ai-auto-btn").setAttribute("aria-pressed", String(autoOn));
-  byId("ai-auto-btn").textContent = autoOn ? "Auto: On" : "Auto: Off";
 
   const elixirAvailable = state.connected && (state.simulated || state.match_active || state.elixir_confidence >= 0.5);
   byId("amount").textContent = elixirAvailable ? `${state.elixir.toFixed(1)} / 10` : "— / 10";
@@ -323,62 +153,56 @@ function renderArenaAndHand(data, phoneMode, showPhone) {
   byId("elixir-bar").setAttribute("aria-valuenow", elixirAvailable ? state.elixir.toFixed(1) : "0");
   byId("elixir-bar").setAttribute("aria-valuetext", elixirAvailable ? `${state.elixir.toFixed(1)} of 10 elixir` : "Elixir unavailable");
   byId("elixir-state-tag").hidden = elixirAvailable;
-  byId("elixir-state-tag").textContent = !state.connected ? "Disconnected" : !state.match_active ? "Out of battle" : "Low confidence";
+  byId("elixir-state-tag").textContent = !state.connected ? "Disconnected" : "Out of battle";
   byId("elixir-fill").style.width = elixirAvailable ? Math.min(100, Math.max(0, state.elixir * 10)).toFixed(1) + "%" : "0%";
 
   const camera = byId("capture");
-  camera.hidden = !showPhone || !data.frame_available;
+  camera.hidden = !phoneMode || !data.frame_available;
   if (camera.hidden) {
     camera.removeAttribute("src");
     delete camera.dataset.frame;
   } else {
-    const debug = Number(byId("debug-feed").checked);
-    const frameKey = data.preview_video ? `video-${debug}` : `${data.frame_id}-${debug}`;
+    const frameKey = data.preview_video ? "video-0" : `${data.frame_id}-0`;
     if (camera.dataset.frame !== frameKey && Date.now() >= previewRetryAt) {
       camera.dataset.frame = frameKey;
-      camera.src = data.preview_video ? `/api/preview?debug=${debug}` : `/api/frame?debug=${debug}&v=${frameKey}`;
+      camera.src = data.preview_video ? "/api/preview?debug=0" : `/api/frame?debug=0&v=${frameKey}`;
     }
   }
 }
 
-function renderVoiceAndPhone(data, phoneMode) {
+function renderVoiceAndAI(data) {
   const {state} = data;
   const listenBtn = byId("listen-toggle");
   listenBtn.textContent = data.listening ? "Continuous: On" : "Continuous: Off";
   listenBtn.classList.toggle("listening", data.listening);
   listenBtn.setAttribute("aria-pressed", String(Boolean(data.listening)));
-  byId("mute").disabled = !data.listening;
   const micVal = data.listening ? (data.mic_level || 0) : 0;
   byId("mic-level").value = micVal;
   byId("mic-level-val").textContent = `${micVal}%`;
-  byId("speech-engine-value").textContent = `${data.speech_engine || "Vosk"} (offline)`;
   if (document.activeElement !== byId("tts-toggle") && data.tts_enabled != null) {
     byId("tts-toggle").checked = Boolean(data.tts_enabled);
   }
-
   selectedPhone = data.device_serial;
-  const deviceLabel = data.device_model || [...byId("device").options].find(o => o.value === selectedPhone)?.text;
-  byId("phone-badge").textContent = phoneMode ? (state.connected ? (deviceLabel || "Phone connected") : "Reconnecting…") : "Simulation active";
-  const feedDesc = data.capture_source === "USB video" ? "Continuous USB video" : "USB snapshots";
-  byId("devices-status").textContent = deviceActionError
-    || (data.controller_error ? `Reconnecting to phone · ${data.controller_error}` : "")
-    || (phoneMode ? (data.frame_available ? (!data.vision_available ? "Phone screen live · install hardware deps for vision"
-      : state.match_active ? `${feedDesc} · battle detected` : `${feedDesc} · out of battle or needs HUD reference`) : "Waiting for initial phone frame…") : currentDeviceMessage);
 
-  byId("live-gate-hint").hidden = data.live_input_enabled;
-  if (!data.live_input_enabled) byId("live-gate-hint").textContent = "Live phone input blocked: start the server with ALLOW_LIVE_INPUT=1 (start.bat sets Dry Run by default).";
-  byId("simulation-section").hidden = phoneMode;
-  byId("freeze-frame").disabled = data.mode !== "Dry Run" || !data.frame_available || !data.vision_available;
-  byId("reset-calibration").disabled = data.mode === "Live";
+  const threats = state.enemy_threats || [];
+  byId("ai-threat-pill").classList.toggle("active", threats.length > 0);
+  byId("ai-threat-pill").textContent = threats.length ? `Enemy: ${threats.map(t => t.zone).join(", ")}` : "No threats";
+  const rec = data.ai_suggestion;
+  byId("ai-suggest-text").textContent = rec ? `${rec.card} → ${rec.zone} · ${rec.reason}` : "Waiting for enemy threat or 9+ elixir";
+  byId("ai-play-btn").disabled = !rec || data.stopped;
+
+  const autoOn = Boolean(data.auto_counter);
+  byId("ai-auto-btn").classList.toggle("auto-on", autoOn);
+  byId("ai-auto-btn").setAttribute("aria-pressed", String(autoOn));
+  byId("ai-auto-btn").textContent = autoOn ? "Auto: On" : "Auto: Off";
   renderMarkers(data);
-  renderSetupWizard(data);
 }
 
-function renderQueueAndHistory(data) {
+function renderQueueAndEvents(data) {
   const {state, history} = data;
   const pending = data.pending || [];
   const hasActiveQueue = Boolean(data.current || pending.length);
-  byId("pending").textContent = data.stopped && !hasActiveQueue ? "Stopped (pending actions cancelled)"
+  byId("pending").textContent = data.stopped && !hasActiveQueue ? "Stopped"
     : !hasActiveQueue ? "empty" : `${(data.current ? 1 : 0) + pending.length} active`;
 
   const queueList = byId("active-queue-list");
@@ -410,7 +234,7 @@ function renderQueueAndHistory(data) {
     lastAnimatedCmdId = history[0].command_id;
     const latest = history[0];
     if (["simulated", "success", "input_sent"].includes(latest.status)) {
-      const label = latest.status === "success" ? "Verified ✓" : latest.status === "input_sent" ? "Dry Preview ✓" : "Simulated ✓";
+      const label = latest.status === "success" ? "Verified ✓" : latest.status === "input_sent" ? "Sent ✓" : "Simulated ✓";
       setLifecycle(latest.status, `${latest.card} → ${latest.position.zone} · ${label}`, "ok");
       if ((markerExpiry.get(latest.command_id) || 0) > Date.now()) {
         flashArenaTarget(latest.position);
@@ -422,31 +246,9 @@ function renderQueueAndHistory(data) {
       hideDeployPointer();
     }
   }
-}
 
-function renderMetricsAndEvents(data) {
-  const {metrics} = data;
-  const rate = metrics.success_rate == null ? "—" : Math.round(metrics.success_rate * 100) + "%";
-  byId("metrics-hero").replaceChildren(
-    buildMetricBox("E2E p50", ms(metrics.p50_ms), metrics.samples ? `${metrics.samples} completed` : "Unavailable · no samples", true),
-    buildMetricBox("Success Rate", rate, metrics.samples ? `${metrics.samples} verified runs` : "Unavailable · no runs", true),
-    buildMetricBox("Capture FPS", data.capture_fps == null ? "—" : `${data.capture_fps} fps`, data.capture_source || "Unavailable · Simulation", true),
-  );
-  byId("metrics-grid").replaceChildren(
-    buildMetricBox("E2E p95", ms(metrics.p95_ms), metrics.p95_ms == null ? "Unavailable" : "95th percentile"),
-    buildMetricBox("Parse p50", ms(metrics.parse_p50_ms), metrics.parse_p50_ms == null ? "Unavailable" : "NLP parser"),
-    buildMetricBox("Speech p50", ms(metrics.speech_p50_ms), metrics.speech_p50_ms == null ? "Unavailable" : `${data.speech_engine || "Vosk"}`),
-    buildMetricBox("Controller p50", ms(metrics.controller_p50_ms), metrics.controller_p50_ms == null ? "Unavailable" : "Execution"),
-    buildMetricBox("Vision", ms(data.vision_ms), data.vision_ms == null ? "Unavailable" : "Frame analysis"),
-    buildMetricBox("Capture Latency", ms(data.capture_ms), data.capture_ms == null ? "Unavailable" : "Decode delta"),
-  );
-
-  let eventsAdded = false;
   for (const event of data.events) {
     if (event.sequence <= latestEvent) continue;
-    eventsAdded = true;
-    storedEvents.unshift(event);
-    if (storedEvents.length > 60) storedEvents.pop();
     if (event.type === "parsed") {
       byId("error").textContent = "";
       setLifecycle("parsed", `Parsed ${event.count} action`, "");
@@ -456,25 +258,23 @@ function renderMetricsAndEvents(data) {
       tEl.textContent = `"${event.text}"`;
       tEl.classList.toggle("partial", !event.final);
       confPill.hidden = !(event.final && event.confidence != null);
-      if (!confPill.hidden) confPill.textContent = `${Math.round(event.confidence * 100)}% ASR`;
+      if (!confPill.hidden) confPill.textContent = `${Math.round(event.confidence * 100)}%`;
       setLifecycle("heard", event.final ? "Heard · Parsing" : "Listening…", "");
     } else if (event.type === "voice_error") {
       byId("error").textContent = formatError(event.message);
-      setLifecycle("error", "Parse Failed ✗", "err");
+      setLifecycle("error", "Not understood ✗", "err");
     }
     latestEvent = event.sequence;
   }
-  if (eventsAdded) renderEventLog();
 }
 
 function render(data) {
   latestData = data;
   const phoneMode = data.mode !== "Simulation";
   renderTopBar(data, phoneMode);
-  renderArenaAndHand(data, phoneMode, phoneMode && !viewSchematic);
-  renderVoiceAndPhone(data, phoneMode);
-  renderQueueAndHistory(data);
-  renderMetricsAndEvents(data);
+  renderArenaSection(data, phoneMode);
+  renderVoiceAndAI(data);
+  renderQueueAndEvents(data);
 }
 
 /* ---------------- GLOBAL SHORTCUTS, OBSERVERS & WEBSOCKET ---------------- */
@@ -530,7 +330,6 @@ if (typeof ResizeObserver === "function") {
 }
 window.addEventListener("resize", () => { if (latestData) renderMarkers(latestData); });
 
-renderEventLog();
 function connect() {
   latestEvent = 0;
   const socket = new WebSocket((location.protocol === "https:" ? "wss:" : "ws:") + "//" + location.host + "/ws/events");
