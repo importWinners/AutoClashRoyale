@@ -102,22 +102,22 @@ function renderTopBar(data, phoneMode) {
 
 function renderArenaSection(data, phoneMode) {
   const {state} = data;
-  byId("feed-heading").textContent = phoneMode ? (data.device_model || "SM A266B") : "Phone Mirror";
+  byId("feed-heading").textContent = phoneMode ? "Live" : "Offline";
   byId("arena").classList.toggle("phone-mode", phoneMode);
 
   const pill = byId("stream-pill");
-  const fpsText = data.capture_fps ? ` · ${data.capture_fps} fps` : "";
-  pill.textContent = phoneMode ? `${data.capture_source || "Video"}${fpsText}` : "Disconnected";
+  const fpsText = data.capture_fps ? `${Math.round(data.capture_fps)} fps` : "USB";
+  pill.textContent = phoneMode ? fpsText : "Offline";
   pill.className = "stream-pill mono" + (state.match_active ? " battle" : !data.frame_available ? " warn" : "");
 
   const towerPill = byId("tower-status-pill");
   if (towerPill) {
     const ld = Boolean(state.enemy_left_destroyed);
     const rd = Boolean(state.enemy_right_destroyed);
-    towerPill.textContent = !state.match_active ? "L: — · R: —"
+    towerPill.textContent = !state.match_active ? "Towers: —"
       : ld && rd ? "L+R Down (C1–D6)"
-        : ld ? "L: Down (C1–D3) · R: Alive"
-          : rd ? "L: Alive · R: Down (C4–D6)"
+        : ld ? "L Down (C1–D3)"
+          : rd ? "R Down (C4–D6)"
             : "L: Alive · R: Alive";
     towerPill.className = "stream-pill mono" + (ld || rd ? " battle" : "");
   }
