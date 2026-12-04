@@ -20,7 +20,9 @@ def find_vosk_model(explicit_path: str | None = None) -> str | None:
     """Resolve Vosk model directory from explicit path, VOSK_MODEL env, or assets/models/."""
     candidates = [explicit_path, os.getenv("VOSK_MODEL")]
     if MODELS_DIR.is_dir():
-        candidates.extend(str(p) for p in sorted(MODELS_DIR.iterdir()) if p.is_dir())
+        dirs = [p for p in sorted(MODELS_DIR.iterdir()) if p.is_dir()]
+        dirs.sort(key=lambda p: ("-small-" in p.name, p.name))
+        candidates.extend(str(p) for p in dirs)
     for candidate in candidates:
         if candidate and Path(candidate, "am", "final.mdl").is_file():
             return str(candidate)
@@ -75,6 +77,21 @@ def denoise_pcm(pcm_bytes: bytes) -> bytes:
         return pcm_bytes
     samples -= samples.mean()
     return np.clip(samples, -32768, 32767).astype("<i2").tobytes()
+
+
+def _resample_16k(pcm_bytes: bytes, source_rate: int) -> bytes:
+    """Resample PCM-16 mono audio cleanly from the hardware default rate to 16000 Hz."""
+    if source_rate == 16000 or not pcm_bytes:
+        return pcm_bytes
+    import numpy as np
+
+    samples = np.frombuffer(pcm_bytes, dtype="<i2").astype(np.float32)
+    if samples.size < 2:
+        return pcm_bytes
+    target_len = max(1, round(samples.size * 16000 / source_rate))
+    indices = np.arange(target_len, dtype=np.float32) * (source_rate / 16000.0)
+    resampled = np.interp(indices, np.arange(samples.size, dtype=np.float32), samples)
+    return np.clip(resampled, -32768, 32767).astype("<i2").tobytes()
 
 
 class MicrophoneSpeech:
@@ -141,22 +158,22 @@ class MicrophoneSpeech:
                     if now - last_level >= 0.09:
                         samples = array("h", raw)
                         rms = math.sqrt(sum(v * v for v in samples) / max(1, len(samples)))
-                        loop.call_soon_threadsafe(on_level, min(100, round(rms / 65)))
+                        loop.call_soon_threadsafe(on_level, min(100, round(rms / 25)))
                         last_level = now
                 if not self._ptt and self.noise_gate_enabled:
                     if gate.allow(raw):
                         if not gate_was_open:
                             while pre_roll:
-                                self._audio.put_nowait(denoise_pcm(pre_roll.popleft()))
+                                self._audio.put_nowait(_resample_16k(denoise_pcm(pre_roll.popleft()), sample_rate))
                         gate_was_open = True
-                        self._audio.put_nowait(denoise_pcm(raw))
+                        self._audio.put_nowait(_resample_16k(denoise_pcm(raw), sample_rate))
                     else:
                         if gate_was_open:
                             gate_was_open = False
-                            self._audio.put_nowait(b"\x00" * len(raw))
+                            self._audio.put_nowait(b"\x00" * max(2, round(len(raw) * 16000 / sample_rate)))
                         pre_roll.append(raw)
                 else:
-                    self._audio.put_nowait(raw)
+                    self._audio.put_nowait(raw if sample_rate == 16000 else _resample_16k(denoise_pcm(raw), sample_rate))
 
         def emit(text, final, confidence, started):
             if text and not self.shutdown.is_set():
@@ -166,7 +183,7 @@ class MicrophoneSpeech:
                     (monotonic() - started) * 1000,
                 )
 
-        recognize = self._recognizer(model_path, sample_rate, emit)
+        recognize = self._recognizer(model_path, 16000, emit)
         chunk_ms = 20 if self._ptt else 100
 
         def run():
@@ -190,13 +207,6 @@ class MicrophoneSpeech:
         self.thread.start()
 
     def _sample_rate(self, sd, device) -> int:
-        if hasattr(sd, "check_input_settings"):
-            err_cls = getattr(sd, "PortAudioError", OSError)
-            try:
-                sd.check_input_settings(device=device, samplerate=16000, channels=1, dtype="int16")
-                return 16000
-            except (ValueError, OSError, err_cls):
-                pass
         rate = int(sd.query_devices(device, "input")["default_samplerate"])
         return max(8000, rate)
 

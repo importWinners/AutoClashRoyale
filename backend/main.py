@@ -84,9 +84,14 @@ def _find_vosk_model() -> str | None:
         if base.is_dir():
             if (base / "am" / "final.mdl").is_file():
                 return str(base)
-            for candidate in sorted(base.iterdir()):
-                if candidate.is_dir() and (candidate / "am" / "final.mdl").is_file():
-                    return str(candidate)
+            candidates = [
+                c for c in sorted(base.iterdir())
+                if c.is_dir() and (c / "am" / "final.mdl").is_file()
+            ]
+            # Prefer larger acoustic models (e.g. 0.22-lgraph) over -small- models
+            candidates.sort(key=lambda c: ("-small-" in c.name, c.name))
+            if candidates:
+                return str(candidates[0])
     return None
 
 

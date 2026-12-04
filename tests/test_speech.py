@@ -118,3 +118,14 @@ def test_vosk_speech_raises_clear_error_without_model(tmp_path, monkeypatch):
     assert speech.listening is False
     with pytest.raises(ValueError, match="No Vosk model found"):
         speech.transcribe(b"\x00\x00" * 1600)
+
+
+def test_resample_16k_converts_hardware_44100_pcm():
+    import numpy as np
+    from backend.voice.speech import _resample_16k
+
+    t = np.arange(4410, dtype=np.float32) / 44100.0
+    sine = (np.sin(2 * np.pi * 440.0 * t) * 8000).astype("<i2").tobytes()
+    out = _resample_16k(sine, 44100)
+    assert len(out) == 3200  # 0.1s * 16000 samples * 2 bytes
+    assert _resample_16k(out, 16000) == out
