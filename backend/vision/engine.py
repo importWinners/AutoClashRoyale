@@ -394,9 +394,9 @@ class VisionEngine:
             (0.38, 0.85, 0.62, 0.99),
         ]
         if not left_destroyed:
-            exclusions.append((0.09, 0.075, 0.32, 0.25))
+            exclusions.append((0.04, 0.07, 0.33, 0.25))
         if not right_destroyed:
-            exclusions.append((0.68, 0.075, 0.91, 0.25))
+            exclusions.append((0.67, 0.07, 0.96, 0.25))
         for nx1, ny1, nx2, ny2 in exclusions:
             red_mask[round(ny1 * ah):round(ny2 * ah), round(nx1 * aw):round(nx2 * aw)] = 0
         kernel = self.np.ones((3, 5), dtype=self.np.uint8)
@@ -447,13 +447,14 @@ class VisionEngine:
             for idx, (cx, cy, _, _, bw, bh, area) in enumerate(all_blobs)
             if idx not in suppressed and bw <= max_bw and bh <= max_bh and area <= aw * ah * 0.05
         ]
-        raw_found.sort(key=lambda item: (item[1], item[2]), reverse=True)
+        raw_found.sort(key=lambda item: (item[1], -item[2]))
         found = []
         for candidate in raw_found:
             cx, cy = candidate[0], candidate[1]
-            if any(((cx - kx) ** 2 + (cy - ky) ** 2) < 0.0022 for kx, ky, *_ in found):
+            if any(abs(cx - kx) < 0.075 and 0 <= cy - ky < 0.085 for kx, ky, *_ in found):
                 continue
             found.append(candidate)
+        found.sort(key=lambda item: (item[1], item[2]), reverse=True)
         threats: list[EnemyThreat] = []
         for cx, cy, _, bw_norm, _ in found[:4]:
             col = min(GRID_COLS, max(1, int(cx * GRID_COLS) + 1))
