@@ -36,8 +36,8 @@ byId("ai-auto-btn").onclick = handle(async () => {
 async function loadCardCatalog() {
   const res = await fetch("/api/cards");
   if (!res.ok) return;
-  const rows = await res.json();
-  cardsCatalog = Object.fromEntries(rows.map(c => [c.name, c]));
+  const catalog = await res.json();
+  cardsCatalog = Array.isArray(catalog) ? Object.fromEntries(catalog.map(c => [c.name, c])) : (catalog || {});
   if (latestData) renderTerritoryState(latestData);
 }
 
