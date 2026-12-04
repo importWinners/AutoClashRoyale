@@ -16,7 +16,7 @@ class Command(BaseModel):
     """Parsed card deployment action queued for execution."""
 
     command_id: str
-    action: Literal["deploy"] = "deploy"
+    action: Literal["deploy", "next"] = "deploy"
     card: str
     position: Position
     confidence: float = Field(default=1.0, ge=0, le=1)

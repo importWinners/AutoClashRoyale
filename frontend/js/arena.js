@@ -426,12 +426,20 @@ function renderMarkers(data) {
   syncMarkerExpiries(rows);
   const now = Date.now();
   const activeRows = rows.filter(row => (markerExpiry.get(row.command_id) || 0) > now);
-  markersEl.replaceChildren(...activeRows.map(row => {
+  const markerNodes = activeRows.map(row => {
     const marker = item("div", `${row.card} (${row.position.zone})`, "marker");
     marker.style.left = (box.left + row.position.x * box.width) + "px";
     marker.style.top = (box.top + row.position.y * box.height) + "px";
     return marker;
-  }));
+  });
+  if (data.next_command?.position) {
+    const nxt = data.next_command;
+    const nextPin = item("div", `NEXT: ${nxt.card} (${nxt.position.zone})`, "marker next-marker");
+    nextPin.style.left = (box.left + nxt.position.x * box.width) + "px";
+    nextPin.style.top = (box.top + nxt.position.y * box.height) + "px";
+    markerNodes.push(nextPin);
+  }
+  markersEl.replaceChildren(...markerNodes);
 }
 
 function renderTerritoryState(data) {

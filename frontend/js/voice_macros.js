@@ -18,7 +18,12 @@ async function submitCommandText(text) {
   const res = await post("commands", {text: trimmed, pointer: latestPointer});
   if (res.commands?.length) {
     const first = res.commands[0];
-    setLifecycle("queued", `${first.card} → ${first.position.zone} · Queued`, "wait");
+    const isNext = first.action === "next";
+    setLifecycle(
+      isNext ? "next" : "queued",
+      isNext ? `NEXT ${first.card} → ${first.position.zone} · Armed` : `${first.card} → ${first.position.zone} · Queued`,
+      "wait"
+    );
     flashArenaTarget(first.position);
     showDeployPointer(first.card, first.position);
   }

@@ -690,6 +690,22 @@ button.mini-btn.auto-on {
   font-weight: 600;
   color: #e0f2fe;
 }
+.marker.next-marker {
+  background: rgba(120, 53, 15, 0.9);
+  border: 2px dashed #f59e0b;
+  color: #fef3c7;
+  font-weight: 800;
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.45);
+}
+.queue-row.next-priority {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(120, 53, 15, 0.22);
+}
+.queue-mode-tag.next-tag {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+}
 
 /* DOCKED HAND & ELIXIR */
 #hand {

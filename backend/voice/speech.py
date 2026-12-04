@@ -43,7 +43,7 @@ class Release:
 class AdaptiveNoiseGate:
     """Tracks ambient room noise floor and gates background chatter/hum."""
 
-    def __init__(self, min_rms: float = 45.0, snr_multiplier: float = 1.35, hangover_chunks: int = 12):
+    def __init__(self, min_rms: float = 30.0, snr_multiplier: float = 1.25, hangover_chunks: int = 15):
         self.min_rms = min_rms
         self.snr_multiplier = snr_multiplier
         self.hangover_chunks = hangover_chunks
@@ -59,7 +59,7 @@ class AdaptiveNoiseGate:
         if rms >= threshold:
             self._hangover = self.hangover_chunks
             return True
-        self.noise_floor = max(35.0, min(1600.0, self.noise_floor * 0.94 + rms * 0.06))
+        self.noise_floor = max(25.0, min(260.0, self.noise_floor * 0.94 + rms * 0.06))
         if self._hangover > 0:
             self._hangover -= 1
             return True
@@ -82,11 +82,12 @@ class MicrophoneSpeech:
 
     def __init__(self, min_confidence: float | None = None):
         self.min_confidence = (
-            float(os.getenv("VOICE_MIN_CONFIDENCE", "0.38"))
+            float(os.getenv("VOICE_MIN_CONFIDENCE", "0.28"))
             if min_confidence is None else min_confidence
         )
         self.noise_gate_enabled = os.getenv("VOICE_NOISE_GATE", "1") == "1"
         self.noise_gate = AdaptiveNoiseGate()
+        self.hand_provider = None
         self.thread: threading.Thread | None = None
         self.shutdown = threading.Event()
         self._gate = threading.Lock()
@@ -124,7 +125,7 @@ class MicrophoneSpeech:
         last_level = 0.0
         gate = self.noise_gate
         gate_was_open = False
-        pre_roll: deque[bytes] = deque(maxlen=4)
+        pre_roll: deque[bytes] = deque(maxlen=6)
 
         def callback(indata, frames, timing, status):
             nonlocal last_level, gate_was_open
@@ -248,7 +249,12 @@ def build_domain_grammar() -> str:
     )
     phrases.update(num_tokens)
     phrases.update(row_tokens)
-    phrases.update({"mini", "valk", "musket", "at", "on", "to"})
+    phrases.update({
+        "mini", "valk", "musket", "musk", "at", "on", "to",
+        "next", "nest", "necks", "clear", "arm", "queue",
+        "john", "joint", "millions", "meanings", "ninety",
+        "picker", "arch", "archer", "fire", "ball",
+    })
     phrases.update(f"{row} {num}" for row in row_tokens for num in num_tokens)
     return json.dumps(sorted(phrases))
 
@@ -320,6 +326,7 @@ class VoskSpeech(MicrophoneSpeech):
 
         _CONTINUATION_TAIL = {
             "then", "and", "to", "too", "on", "in", "at", "left", "right", "behind", "front", "back",
+            "next", "nest", "necks",
             "high", "own", "enemy", "defensive", "more", "little", "further", "bit", "mini",
             "mega", "hog", "goblin", "skeleton", "royal", "electro", "inferno", "ice", "baby",
             "lava", "elixir", "magic", "battle", "flying", "wall", "bridge",
@@ -343,7 +350,9 @@ class VoskSpeech(MicrophoneSpeech):
             if not words or words[-1] in _CONTINUATION_TAIL:
                 return False
             try:
-                return bool(parse(candidate))
+                hand_fn = getattr(self, "hand_provider", None)
+                hand = hand_fn() if callable(hand_fn) else None
+                return bool(parse(candidate, hand_cards=hand))
             except ValueError:
                 return False
 
@@ -358,6 +367,8 @@ class VoskSpeech(MicrophoneSpeech):
                     "text": " ".join(filter(None, buffered_text)),
                     "result": buffered_words,
                 })
+                if text and _is_complete_command(text):
+                    confidence = max(confidence or 0.78, 0.78)
                 recognizer.Reset()
                 buffered_words.clear()
                 buffered_text.clear()

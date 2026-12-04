@@ -127,6 +127,7 @@ def _publish_vision_state(
         "enemy_right_destroyed": bool(state.match_active and (state.enemy_right_destroyed or override["right"])),
     })
     controller.publish(published_state, slot_images)
+    engine.maybe_promote_next(published_state)
     engine.maybe_auto_counter(published_state)
     if vision_ms is not None:
         engine.vision_ms = vision_ms

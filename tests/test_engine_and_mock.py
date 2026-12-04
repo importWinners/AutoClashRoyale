@@ -147,6 +147,23 @@ def test_mock_sequential_execution_and_rotation():
         assert game.hand[0] != initial_hand[0]
         assert game.hand[1] != initial_hand[1]
         assert engine.metrics()["samples"] == 2
+
+        # Novelty "next <card> <position>" arms upcoming card & promotes at highest priority when it enters hand
+        deck = ["Knight", "Archers", "Minions", "Musketeer", "Fireball", "Giant", "Arrows", "Mini P.E.K.K.A"]
+        game2 = MockGame(deck=deck, elixir=10, delay=0.01, regen_seconds=100.0)
+        engine2 = Engine(game2, wait_for_elixir=False)
+        armed = engine2.submit("next Fireball B5")
+        assert len(armed) == 1 and armed[0].action == "next"
+        assert engine2.next_command is not None and engine2.next_command.card == "Fireball"
+
+        # Playing Knight cycles Fireball (5th in deck) into active hand -> auto-promotes & deploys Fireball B5!
+        engine2.submit("Knight E3")
+        while engine2.worker and not engine2.worker.done():
+            await engine2.worker
+        assert engine2.next_command is None
+        deployed_cards = [row["card"] for row in engine2.history]
+        assert deployed_cards[0] == "Fireball"
+        assert engine2.history[0]["position"]["zone"] == "B5"
         assert engine.metrics()["p50_ms"] is not None
 
     asyncio.run(scenario())

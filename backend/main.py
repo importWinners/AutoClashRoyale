@@ -217,6 +217,7 @@ def snapshot() -> dict:
         "auto_counter": engine.auto_counter,
         "pending": [item.model_dump() for item, _ in engine.pending],
         "current": engine.current.model_dump() if engine.current else None,
+        "next_command": engine.next_command.model_dump() if engine.next_command else None,
         "history": list(engine.history),
         "events": list(engine.events),
         "metrics": engine.metrics(),
@@ -338,6 +339,13 @@ async def update_pointer(body: PointerUpdate) -> dict:
 async def clear() -> dict:
     """Cancel all pending actions in the queue."""
     app.state.engine.clear()
+    return snapshot()
+
+
+@app.delete("/api/next")
+async def clear_next_plan() -> dict:
+    """Disarm any pre-marked Next-card priority deployment."""
+    app.state.engine.clear_next()
     return snapshot()
 
 
@@ -499,6 +507,7 @@ async def start_listening(body: Microphone) -> dict:
         if not model_path and app.state.voice_model_env == "VOSK_MODEL":
             model_path = _find_vosk_model()
         voice.on_level = lambda level: setattr(engine, "mic_level", level)
+        voice.hand_provider = lambda: [card.card for card in engine.game.state().hand if card.card]
         voice.listen(
             model_path,
             body.device,

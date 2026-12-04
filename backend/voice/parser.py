@@ -14,6 +14,9 @@ ZONES = json.loads((DATA / "arena_config.json").read_text(encoding="utf-8"))
 CONTROL = {
     "cancel the next command": "cancel",
     "cancel next command": "cancel",
+    "clear next": "clear_next",
+    "cancel next card": "clear_next",
+    "cancel next plan": "clear_next",
     "cancel": "cancel",
     "clear the queue": "clear",
     "clear queue": "clear",
@@ -65,26 +68,99 @@ RELATIVE_OFFSETS = {
 POINTER_ZONES = {"here", "there", "pointer", "mouse", "cursor", "this spot"}
 
 
-def match_card(spoken: str, min_score: float = 0.74, min_margin: float = 0.08) -> tuple[str, float]:
-    """Fuzzy-match a spoken card phrase against CARDS and aliases, rejecting ambiguous matches."""
+def _phonetic_key(text: str) -> str:
+    """Compact phonetic skeleton tolerant of accent, silent letters, and soft consonants."""
+    s = re.sub(r"[^a-z]", "", text.lower())
+    if not s:
+        return ""
+    for src, dst in (
+        ("kn", "n"),
+        ("wr", "r"),
+        ("ph", "f"),
+        ("gh", ""),
+        ("ck", "k"),
+        ("qu", "k"),
+        ("q", "k"),
+        ("x", "ks"),
+        ("dg", "j"),
+        ("gi", "ji"),
+        ("ge", "je"),
+        ("ce", "se"),
+        ("ci", "si"),
+        ("cy", "sy"),
+        ("c", "k"),
+        ("z", "s"),
+    ):
+        s = s.replace(src, dst)
+    # Collapse doubled letters and strip internal vowels while keeping leading character
+    out = [s[0]]
+    for ch in s[1:]:
+        if ch != out[-1] and ch not in "aeiouy":
+            out.append(ch)
+    return "".join(out)
+
+
+def _card_similarity(spoken: str, spoken_phon: str, name: str, aliases: list[str]) -> float:
+    best = 0.0
+    spoken_tokens = spoken.split()
+    for candidate in (name, *aliases):
+        norm = normalize(candidate)
+        if not norm:
+            continue
+        if spoken == norm:
+            return 1.0
+        char_sim = SequenceMatcher(None, spoken, norm).ratio()
+        c_phon = _phonetic_key(norm)
+        phon_sim = SequenceMatcher(None, spoken_phon, c_phon).ratio() if spoken_phon and c_phon else 0.0
+        prefix_bonus = 0.0
+        if len(spoken) >= 3 and (norm.startswith(spoken) or spoken.startswith(norm)):
+            prefix_bonus = 0.88
+        elif spoken_tokens and len(spoken_tokens[0]) >= 3 and norm.startswith(spoken_tokens[0]):
+            prefix_bonus = max(0.72, SequenceMatcher(None, spoken_tokens[0], norm.split()[0]).ratio())
+        score = max(char_sim, 0.48 * char_sim + 0.52 * phon_sim, prefix_bonus)
+        if score > best:
+            best = score
+    return best
+
+
+def match_card(
+    spoken: str,
+    min_score: float = 0.74,
+    min_margin: float = 0.08,
+    hand_cards: list[str] | None = None,
+) -> tuple[str, float]:
+    """Match a spoken card phrase, prioritizing active 4-card hand slots with phonetic scoring."""
+    spoken_norm = normalize(spoken)
+    if not spoken_norm:
+        raise ValueError(f"Unrecognized or ambiguous card: {spoken}")
+    spoken_phon = _phonetic_key(spoken_norm)
+
+    active_hand = list(dict.fromkeys(c for c in (hand_cards or []) if c in CARDS))
+    if active_hand:
+        for name in active_hand:
+            if any(spoken_norm == normalize(a) for a in (name, *CARDS[name]["aliases"])):
+                return name, 1.0
+        hand_scores = sorted(
+            (_card_similarity(spoken_norm, spoken_phon, name, CARDS[name]["aliases"]), name)
+            for name in active_hand
+        )
+        top_hand_score, top_hand_card = hand_scores[-1]
+        second_hand_score = hand_scores[-2][0] if len(hand_scores) > 1 else 0.0
+        if top_hand_score >= 0.52 and (len(hand_scores) == 1 or top_hand_score - second_hand_score >= 0.05):
+            return top_hand_card, round(min(1.0, top_hand_score), 4)
+
     for name, details in CARDS.items():
-        if any(spoken == normalize(alias) for alias in [name, *details["aliases"]]):
+        if any(spoken_norm == normalize(alias) for alias in [name, *details["aliases"]]):
             return name, 1.0
     scores = sorted(
-        (
-            max(
-                SequenceMatcher(None, spoken, normalize(alias)).ratio()
-                for alias in [name, *details["aliases"]]
-            ),
-            name,
-        )
+        (_card_similarity(spoken_norm, spoken_phon, name, details["aliases"]), name)
         for name, details in CARDS.items()
     )
     score, card = scores[-1]
     runner_up = scores[-2][0] if len(scores) > 1 else 0.0
     if score < min_score or (len(scores) > 1 and score - runner_up < min_margin):
         raise ValueError(f"Unrecognized or ambiguous card: {spoken}")
-    return card, round(score, 4)
+    return card, round(min(1.0, score), 4)
 
 
 GRID_ROWS = "ABCDEFGH"
@@ -227,10 +303,24 @@ def _split_clauses(text: str) -> list[str]:
     return clauses
 
 
+_NEXT_PREFIXES = ("next", "nest", "necks")
+
+
+def _strip_next_prefix(words: list[str]) -> tuple[bool, list[str]]:
+    if not words:
+        return False, words
+    if len(words) >= 2 and words[0] in {"arm", "queue", "prepare", "mark", "save"} and words[1] in _NEXT_PREFIXES:
+        return True, words[2:]
+    if words[0] in _NEXT_PREFIXES:
+        return True, words[1:]
+    return False, words
+
+
 def _resolve_placement(
     words: list[str],
     previous_position: Position | None,
     pointer_position: Position | None,
+    hand_cards: list[str] | None = None,
 ) -> tuple[str, float, Position]:
     """Resolve one parsed clause's words into (card, confidence, Position)."""
     grid_match = _extract_grid(words)
@@ -239,7 +329,7 @@ def _resolve_placement(
         spoken = " ".join(word for word in rest if word not in FILLER).strip()
         if not spoken:
             raise ValueError("Specify a card name before the placement.")
-        card, confidence = match_card(spoken)
+        card, confidence = match_card(spoken, hand_cards=hand_cards)
         x, y = grid_to_xy(zone)
         return card, confidence, Position(zone=zone, x=x, y=y)
 
@@ -257,7 +347,7 @@ def _resolve_placement(
         if pointer_position is None or not cleaned:
             raise ValueError("Specify a supported placement for each card.")
         try:
-            card, confidence = match_card(cleaned)
+            card, confidence = match_card(cleaned, hand_cards=hand_cards)
         except ValueError:
             raise ValueError("Specify a supported placement for each card.")
         ptr_zone = pointer_position.zone if pointer_position.zone not in ("", "pointer") else "pointer"
@@ -265,7 +355,7 @@ def _resolve_placement(
 
     if not spoken:
         raise ValueError("Specify a card name before the placement.")
-    card, confidence = match_card(spoken)
+    card, confidence = match_card(spoken, hand_cards=hand_cards)
     if zone in POINTER_ZONES:
         if pointer_position is None:
             raise ValueError("Move the mouse pointer over the arena before deploying at pointer.")
@@ -288,6 +378,7 @@ def parse(
     text: str,
     previous_position: Position | None = None,
     pointer_position: Position | None = None,
+    hand_cards: list[str] | None = None,
 ) -> list[Command]:
     """Parse natural-language deployment text into an ordered list of Command objects."""
     commands: list[Command] = []
@@ -295,11 +386,19 @@ def parse(
         words = normalize(clause).split()
         if not words:
             continue
-        card, confidence, position = _resolve_placement(words, previous_position, pointer_position)
+        is_next, active_words = _strip_next_prefix(words)
+        if is_next and not active_words:
+            raise ValueError("Specify the card and position after 'next'.")
+        # For 'next <card>', match across full deck catalog rather than forcing one of current 4 slots
+        target_hand = None if is_next else hand_cards
+        card, confidence, position = _resolve_placement(
+            active_words, previous_position, pointer_position, hand_cards=target_hand,
+        )
         previous_position = position
         commands.append(
             Command(
                 command_id=str(uuid4()),
+                action="next" if is_next else "deploy",
                 card=card,
                 position=position,
                 confidence=confidence,

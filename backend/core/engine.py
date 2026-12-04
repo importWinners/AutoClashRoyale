@@ -95,6 +95,7 @@ class Engine:
         self.sequence = 0
         self.worker: asyncio.Task | None = None
         self.current: Command | None = None
+        self.next_command: Command | None = None
         self.wait_deadline: float | None = None
         self.stopped = False
         self.auto_counter = False
@@ -134,6 +135,56 @@ class Engine:
             return None
         return round(max(0.0, self.wait_deadline - monotonic()), 1)
 
+    def clear_next(self) -> None:
+        """Disarm any pre-planned high-priority Next-card deployment."""
+        if self.next_command is not None:
+            armed = self.next_command
+            self.next_command = None
+            self.emit("next_cleared", card=armed.card, zone=armed.position.zone)
+
+    def _active_hand_cards(self, state: GameState | None = None) -> list[str]:
+        st = state or self.game.state()
+        return [card.card for card in st.hand if card.card]
+
+    def _arm_next_command(self, cmd: Command, st: GameState) -> None:
+        """Save a Next-card deployment marker and immediately promote if already in hand."""
+        allowed, reason = is_position_allowed(cmd.card, cmd.position.x, cmd.position.y, st)
+        if not allowed:
+            raise ValueError(reason)
+        self.next_command = cmd
+        self.previous_position = cmd.position
+        self.emit(
+            "next_armed",
+            card=cmd.card,
+            zone=cmd.position.zone,
+            x=cmd.position.x,
+            y=cmd.position.y,
+        )
+        self.maybe_promote_next(st)
+
+    def maybe_promote_next(self, state: GameState | None = None) -> bool:
+        """Promote armed Next command to head of pending queue once its card enters hand."""
+        armed = self.next_command
+        if armed is None or self.stopped:
+            return False
+        st = state or self.game.state()
+        if not st.connected or not st.match_active:
+            return False
+        slot_card = next((item for item in st.hand if item.card == armed.card and item.confidence >= 0.78), None)
+        if slot_card is None or slot_card.cost is None:
+            return False
+        allowed, _ = is_position_allowed(armed.card, armed.position.x, armed.position.y, st)
+        if not allowed:
+            return False
+        self.next_command = None
+        deploy_cmd = armed.model_copy(update={"action": "deploy", "timestamp": time()})
+        # Highest priority: jump ahead of all queued actions and Auto-Play
+        self.pending.appendleft((deploy_cmd, monotonic()))
+        if self.worker is None or self.worker.done():
+            self.worker = asyncio.create_task(self.run())
+        self.emit("next_promoted", card=deploy_cmd.card, zone=deploy_cmd.position.zone)
+        return True
+
     def submit(
         self,
         text: str,
@@ -149,6 +200,8 @@ class Engine:
             elif control == "emergency":
                 self.stop_listening()
                 self.emergency()
+            elif control == "clear_next":
+                self.clear_next()
             elif control == "ai":
                 if self.stopped:
                     raise ValueError("Emergency stop is active. Resume before submitting.")
@@ -166,17 +219,29 @@ class Engine:
             self._last_voice_at = now
 
         start = monotonic()
+        st = self.game.state()
         active_pointer = pointer or self.pointer_position
-        commands = parse(text, self.previous_position, active_pointer)
+        commands = parse(
+            text,
+            self.previous_position,
+            active_pointer,
+            hand_cards=self._active_hand_cards(st),
+        )
         parse_ms = (monotonic() - start) * 1000
         self.parse_latencies.append(parse_ms)
-        if len(self.pending) + len(commands) > 32:
+
+        deploy_cmds = [cmd for cmd in commands if cmd.action != "next"]
+        next_cmds = [cmd for cmd in commands if cmd.action == "next"]
+        if len(self.pending) + len(deploy_cmds) > 32:
             raise ValueError("The queue is full.")
         self.previous_position = commands[-1].position
         self.emit("parsed", latency_ms=parse_ms, count=len(commands))
-        self.pending.extend((command, start - speech_latency_ms / 1000) for command in commands)
-        if self.worker is None or self.worker.done():
-            self.worker = asyncio.create_task(self.run())
+        if deploy_cmds:
+            self.pending.extend((command, start - speech_latency_ms / 1000) for command in deploy_cmds)
+            if self.worker is None or self.worker.done():
+                self.worker = asyncio.create_task(self.run())
+        for next_cmd in next_cmds:
+            self._arm_next_command(next_cmd, st)
         return commands
 
     def clear(self, one: bool = False) -> None:
@@ -189,6 +254,7 @@ class Engine:
     def emergency(self) -> None:
         self.stopped = True
         self.auto_counter = False
+        self.next_command = None
         self.wait_deadline = None
         self.clear()
         self.emit("emergency_stop", message="Emergency stop activated.")
@@ -213,12 +279,14 @@ class Engine:
         )
 
     def maybe_auto_counter(self, state: GameState | None = None) -> list[Command]:
+        st = state or self.game.state()
+        if self.maybe_promote_next(st):
+            return []
         if not self.auto_counter or self.stopped or self.pending or self.current is not None:
             return []
         now = monotonic()
         if now - self._last_auto_at < 2.8:
             return []
-        st = state or self.game.state()
         if not st.connected or not st.match_active:
             return []
         try:
@@ -300,7 +368,10 @@ class Engine:
             raise
 
     async def run(self) -> None:
-        while self.pending and not self.stopped:
+        while (self.pending or self.next_command) and not self.stopped:
+            if not self.pending and self.next_command is not None:
+                if not self.maybe_promote_next():
+                    break
             command, start = self.pending.popleft()
             self.current = command
             try:
@@ -308,6 +379,7 @@ class Engine:
             finally:
                 self.wait_deadline = None
                 self.current = None
+            self.maybe_promote_next()
 
     @staticmethod
     def _percentile(values: list[float], pct: int) -> float | None:

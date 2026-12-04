@@ -118,3 +118,18 @@ def test_pointer_target_resolution():
 
     with pytest.raises(ValueError, match="mouse pointer"):
         parse("play knight here")
+
+
+def test_hand_aware_phonetic_matching_and_next_command():
+    hand = ["Minions", "Musketeer", "Giant", "Knight"]
+    # Accented / homophone speech matches best against the 4 active hand slots
+    assert parse("millions e5", hand_cards=hand)[0].card == "Minions"
+    assert parse("john e2", hand_cards=hand)[0].card == "Giant"
+    assert parse("nine e3", hand_cards=hand)[0].card == "Knight"
+    assert parse("musket d4", hand_cards=hand)[0].card == "Musketeer"
+
+    # Novelty "next <card> <position>" marks upcoming card against full deck catalog
+    nxt = parse("next fireball b5", hand_cards=hand)[0]
+    assert (nxt.action, nxt.card, nxt.position.zone) == ("next", "Fireball", "B5")
+    nxt_phon = parse("nest mini e3", hand_cards=hand)[0]
+    assert (nxt_phon.action, nxt_phon.card, nxt_phon.position.zone) == ("next", "Mini P.E.K.K.A", "E3")

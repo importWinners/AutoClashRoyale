@@ -182,17 +182,31 @@ function renderVoiceAndAI(data) {
   renderMarkers(data);
 }
 
+function buildNextPriorityRow(nextCmd) {
+  const li = item("li", "", "queue-row next-priority");
+  const left = item("div", "", "queue-row-main");
+  left.append(item("span", "NEXT PRIORITY", "queue-mode-tag next-tag"), item("strong", `${nextCmd.card} → ${nextCmd.position?.zone || "?"}`));
+  const cancelBtn = item("button", "Cancel", "mini-btn danger-subtle");
+  cancelBtn.type = "button";
+  cancelBtn.onclick = handle(() => del("next"));
+  li.append(left, cancelBtn);
+  return li;
+}
+
 function renderQueueAndEvents(data) {
   const {state, history} = data;
   const pending = data.pending || [];
-  const hasActiveQueue = Boolean(data.current || pending.length);
+  const nextCmd = data.next_command || null;
+  const hasActiveQueue = Boolean(data.current || pending.length || nextCmd);
+  const activeCount = (data.current ? 1 : 0) + pending.length + (nextCmd ? 1 : 0);
   byId("pending").textContent = data.stopped && !hasActiveQueue ? "Stopped"
-    : !hasActiveQueue ? "empty" : `${(data.current ? 1 : 0) + pending.length} active`;
+    : !hasActiveQueue ? "empty" : `${activeCount} active`;
 
   const queueList = byId("active-queue-list");
   queueList.hidden = !hasActiveQueue;
   if (hasActiveQueue) {
     const queueItems = [];
+    if (nextCmd) queueItems.push(buildNextPriorityRow(nextCmd));
     if (data.current) queueItems.push(buildQueueRow(data.current, data.mode, state, true, data.wait_remaining_s, data.wait_timeout_s));
     pending.forEach(cmd => queueItems.push(buildQueueRow(cmd, data.mode, state, false, null, data.wait_timeout_s)));
     queueList.replaceChildren(...queueItems);
@@ -236,6 +250,13 @@ function renderQueueAndEvents(data) {
     if (event.type === "parsed") {
       byId("error").textContent = "";
       setLifecycle("parsed", `Parsed ${event.count} action`, "");
+    } else if (event.type === "next_armed") {
+      byId("error").textContent = "";
+      setLifecycle("next", `NEXT ${event.card} → ${event.zone} · Armed`, "wait");
+    } else if (event.type === "next_promoted") {
+      setLifecycle("next", `NEXT ${event.card} → ${event.zone} · PRIORITY DEPLOY`, "ok");
+    } else if (event.type === "next_cleared") {
+      setLifecycle("idle", "Next cleared", "");
     } else if (event.type === "transcription") {
       const tEl = byId("transcript");
       const confPill = byId("asr-conf-pill");
