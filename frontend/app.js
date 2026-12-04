@@ -73,62 +73,37 @@ function buildQueueRow(cmd, mode, state, isCurrent, waitRemaining, waitTimeout) 
 
 function historyLabel(row) {
   if (row.status === "success") return "VERIFIED";
-  if (row.status === "input_sent") return latestData?.mode === "Dry Run" ? "DRY PREVIEW" : "SENT";
+  if (row.status === "input_sent") return "SENT";
   if (row.status === "simulated") return "SIMULATED";
   if (row.status === "unconfirmed") return "UNCONFIRMED";
   if (row.status === "rejected") return /requires \d+ elixir/i.test(row.message || "") ? "TIMEOUT" : "BLOCKED";
   return row.status.toUpperCase();
 }
 
-const liveDialog = byId("live-dialog");
-let liveModalTrigger = null;
-liveDialog.addEventListener("close", () => {
-  if (liveModalTrigger && typeof liveModalTrigger.focus === "function") liveModalTrigger.focus();
-  liveModalTrigger = null;
-});
-byId("live-cancel").onclick = () => liveDialog.close();
-byId("live-confirm").onclick = async () => {
-  try {
-    render(await reconnectPhone("Live"));
-    liveDialog.close();
-  } catch (error) {
-    byId("live-dialog-error").textContent = error.message;
-  }
-};
-
 byId("stop").onclick = handle(() => post("emergency-stop"));
 byId("resume").onclick = handle(() => post("resume"));
 byId("clear").onclick = handle(() => post("queue/clear"));
 
-/* ---------------- MODULAR SECTION RENDERERS ---------------- */
 function renderTopBar(data, phoneMode) {
   const {state} = data;
   byId("topbar").classList.toggle("stopped", data.stopped);
   byId("stop-banner-label").hidden = !data.stopped;
   byId("resume").hidden = !data.stopped;
 
-  const phoneLabel = phoneMode ? (data.device_model || data.device_serial || "Phone") : "Phone Offline";
+  const phoneLabel = phoneMode ? (data.device_model || data.device_serial || "SM A266B") : "Phone Offline";
   const color = data.stopped ? "red" : (phoneMode && state.connected ? (state.match_active ? "green" : "amber") : "amber");
   const suffix = data.stopped ? "STOPPED"
-    : !phoneMode ? "Tap Reconnect Phone"
+    : !phoneMode ? "Reconnect Phone"
       : !state.connected ? "Reconnecting…"
         : state.match_active ? "Live Battle"
           : "Standby";
   setStatusChip("dot-phone", "status-phone", color, `${data.mode} · ${phoneLabel} · ${suffix}`);
-
-  const dryBtn = byId("dry-toggle-btn");
-  if (dryBtn) {
-    const isDry = data.mode === "Dry Run";
-    dryBtn.textContent = isDry ? "Dry Run: On" : "Dry Run: Off";
-    dryBtn.setAttribute("aria-pressed", String(isDry));
-  }
 }
 
 function renderArenaSection(data, phoneMode) {
   const {state} = data;
-  byId("feed-heading").textContent = phoneMode ? (data.device_model || "Phone Mirror") : "Arena";
-  byId("mouse-mode-switch").hidden = !phoneMode;
-  byId("arena").classList.toggle("touch-active", phoneMode && mouseMode === "touch");
+  byId("feed-heading").textContent = phoneMode ? (data.device_model || "SM A266B") : "Phone Mirror";
+  byId("arena").classList.toggle("phone-mode", phoneMode);
 
   const pill = byId("stream-pill");
   const fpsText = data.capture_fps ? ` · ${data.capture_fps} fps` : "";
@@ -140,7 +115,7 @@ function renderArenaSection(data, phoneMode) {
   if (showUnavailable) {
     byId("feed-state-kicker").textContent = phoneMode ? "CONNECTING" : "DISCONNECTED";
     byId("feed-state-title").textContent = phoneMode ? "Connecting to SM A266B…" : "Phone Not Connected";
-    byId("feed-state-reason").textContent = data.controller_error || "Plug in SM A266B over USB and click Reconnect Phone.";
+    byId("feed-state-reason").textContent = data.controller_error || "Connect SM A266B via USB and click Reconnect Phone.";
   }
 
   byId("hand").replaceChildren(...state.hand.map(card => buildCardSlot(card, state.elixir, Boolean(card.card && selectedCard === card.card))));
@@ -179,10 +154,7 @@ function renderVoiceAndAI(data) {
   const micVal = data.listening ? (data.mic_level || 0) : 0;
   byId("mic-level").value = micVal;
   byId("mic-level-val").textContent = `${micVal}%`;
-  if (document.activeElement !== byId("tts-toggle") && data.tts_enabled != null) {
-    byId("tts-toggle").checked = Boolean(data.tts_enabled);
-  }
-  selectedPhone = data.device_serial;
+  if (data.device_serial) selectedPhone = data.device_serial;
 
   const threats = state.enemy_threats || [];
   byId("ai-threat-pill").classList.toggle("active", threats.length > 0);
@@ -218,11 +190,11 @@ function renderQueueAndEvents(data) {
   }
 
   byId("clear").hidden = !pending.length;
-  byId("toggle-history").textContent = `History (${history.length})`;
-  byId("queue-card").classList.toggle("collapsed", !hasActiveQueue && !historyExpanded);
-  byId("queue-card").classList.toggle("expanded", hasActiveQueue || historyExpanded);
-  byId("history").hidden = !historyExpanded;
-  byId("history").replaceChildren(...history.map(row => {
+  const recentRows = history.slice(0, 5);
+  byId("queue-card").classList.toggle("collapsed", !hasActiveQueue && !recentRows.length);
+  byId("queue-card").classList.toggle("expanded", hasActiveQueue || recentRows.length > 0);
+  byId("history").hidden = recentRows.length === 0;
+  byId("history").replaceChildren(...recentRows.map(row => {
     const li = item("li", "", `hist-${row.status}`);
     const left = item("div", "", "hist-left");
     left.append(item("span", historyLabel(row), "pill"), item("span", `${row.card} · ${formatError(row.message)}`));
@@ -284,7 +256,6 @@ function isTypingElement(el) {
 
 window.addEventListener("keydown", async event => {
   if (event.key === "Escape") {
-    if (liveDialog.open) { liveDialog.close(); return; }
     post("emergency-stop").catch(err => { if (byId("error")) byId("error").textContent = err.message; });
     return;
   }

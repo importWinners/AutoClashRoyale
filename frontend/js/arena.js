@@ -150,35 +150,16 @@ function buildArenaGrid() {
 }
 buildArenaGrid();
 
-byId("toggle-grid").onclick = () => {
-  const grid = byId("arena-grid");
-  const btn = byId("toggle-grid");
-  grid.hidden = !grid.hidden;
-  btn.classList.toggle("active", !grid.hidden);
-  btn.setAttribute("aria-pressed", String(!grid.hidden));
-  if (latestData) layoutArenaGrid(latestData);
-};
-
-byId("mouse-deploy-btn").onclick = () => {
-  mouseMode = "deploy";
-  setSegPair(byId("mouse-deploy-btn"), byId("mouse-touch-btn"));
-  byId("arena").classList.remove("touch-active");
-};
-byId("mouse-touch-btn").onclick = () => {
-  mouseMode = "touch";
-  setSegPair(byId("mouse-touch-btn"), byId("mouse-deploy-btn"));
-  byId("arena").classList.toggle("touch-active", latestData?.mode !== "Simulation");
-};
-
-byId("expand-screen").onclick = () => {
-  const main = byId("workspace-main");
-  const btn = byId("expand-screen");
-  const expanded = main.classList.toggle("expanded-screen");
-  btn.textContent = expanded ? "Compact" : "Expand";
-  btn.classList.toggle("active", expanded);
-  btn.setAttribute("aria-pressed", String(expanded));
-  requestAnimationFrame(() => { if (latestData) renderMarkers(latestData); });
-};
+if (byId("toggle-grid")) {
+  byId("toggle-grid").onclick = () => {
+    const grid = byId("arena-grid");
+    const btn = byId("toggle-grid");
+    grid.hidden = !grid.hidden;
+    btn.classList.toggle("active", !grid.hidden);
+    btn.setAttribute("aria-pressed", String(!grid.hidden));
+    if (latestData) layoutArenaGrid(latestData);
+  };
+}
 
 function coordsFromEvent(event) {
   const arenaRectBox = byId("arena").getBoundingClientRect();
@@ -204,13 +185,13 @@ arenaEl.addEventListener("pointermove", event => {
   if (latestData && latestData.mode !== "Simulation") {
     const px = Math.round(screenX * ((latestData.state?.screen_width || 1080) - 1));
     const py = Math.round(screenY * ((latestData.state?.screen_height || 2340) - 1));
-    readout.textContent = isTouch ? `Touch (${px}, ${py})` : `${grid} · (${px}, ${py})`;
+    if (readout) readout.textContent = isTouch ? `Touch (${px}, ${py})` : `${grid} · (${px}, ${py})`;
     if (hud) {
       hud.textContent = isTouch ? `Touch (${px}, ${py})` : `${activeCardName()} → ${grid}`;
       hud.hidden = false;
     }
   } else {
-    readout.textContent = `${grid} · ${activeCardName()}`;
+    if (readout) readout.textContent = `${grid} · ${activeCardName()}`;
     if (hud) {
       hud.textContent = `${activeCardName()} → ${grid}`;
       hud.hidden = false;

@@ -157,10 +157,8 @@ def test_frontend_wcag_accessibility_contract():
     for required in (
         'class="skip-link"',
         'id="sr-status"',
-        'aria-modal="true"',
         'aria-label="Elixir bar (0 to 10)"',
         'aria-label="Microphone input level"',
-        'aria-label="Android device"',
         'aria-label="Microphone device"',
     ):
         assert required in html
@@ -177,7 +175,6 @@ def test_frontend_wcag_accessibility_contract():
         assert required_css in css
 
     assert "aria-valuetext" in js
-    assert "liveModalTrigger" in js
     for js_file in sorted([root / "app.js", *(root / "js").glob("*.js")]):
         content = js_file.read_text(encoding="utf-8")
         assert "innerHTML" not in content

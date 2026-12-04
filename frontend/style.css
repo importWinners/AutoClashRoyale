@@ -219,18 +219,15 @@ h3 { margin: 0; font-size: 12.5px; font-weight: 600; color: #cbd5e1; }
   color: inherit;
 }
 
-/* MAIN WORKSPACE: ARENA LARGER LEFT COLUMN + NARROWER RIGHT RAIL */
+/* MAIN WORKSPACE: CLEAN PORTRAIT PHONE ON LEFT + RIGHT CONTROL STACK */
 main {
-  max-width: 1440px;
+  max-width: 1220px;
   margin: 0 auto;
-  padding: 0 20px 22px;
+  padding: 0 24px 24px;
   display: grid;
-  grid-template-columns: minmax(0, 1.32fr) minmax(360px, 440px);
-  gap: 14px;
+  grid-template-columns: minmax(310px, 360px) minmax(0, 1fr);
+  gap: 18px;
   align-items: start;
-}
-main.expanded-screen {
-  grid-template-columns: minmax(0, 1.75fr) minmax(330px, 400px);
 }
 
 section {
@@ -395,24 +392,20 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 #arena {
   width: 100%;
-  height: clamp(320px, calc(100vh - 305px), 540px);
+  aspect-ratio: 9 / 19.5;
+  height: auto;
+  max-height: calc(100vh - 150px);
   max-width: 100%;
   margin: 0 auto;
   position: relative;
   overflow: hidden;
-  background: #0d1926;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  border-radius: 11px;
+  background: #05070c;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 14px;
 }
 #arena:not(.phone-mode) {
-  width: auto;
   aspect-ratio: 9 / 13.5;
-  max-width: 100%;
 }
-main.expanded-screen #arena {
-  height: clamp(420px, 72vh, 780px);
-}
-#arena.phone-mode { background: #05070c; width: 100%; }
 #arena.phone-mode :is(.river, .tower) { display: none; }
 
 .river { position: absolute; top: 47%; width: 100%; height: 6%; background: #1e3a5f; }
@@ -884,13 +877,22 @@ button.mini-btn.auto-on {
   color: #e2e8f0;
   font-weight: 600;
 }
-.minimal-footer { justify-content: space-between; margin-top: 8px; }
-.queue-sep { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.deck-card { display: grid; gap: 6px; }
+.deck-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.deck-card #hand { margin-top: 2px; }
+.deck-card .elixir { margin-top: 4px; }
+.mic-inline {
+  max-width: 240px;
+  font-size: 11.5px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: #cbd5e1;
+}
 
-/* PLAY PANEL: COMPOSER, VOICE, MACROS, QUEUE */
+/* PLAY PANEL: COMPOSER, VOICE, QUEUE */
 .play-command-card { display: grid; gap: 10px; }
-.composer-form { display: grid; gap: 5px; }
-.composer-label-row { display: flex; justify-content: space-between; align-items: center; }
+.composer-form { display: grid; gap: 6px; }
+.composer-label-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .composer-label { font-size: 12px; font-weight: 600; color: #e2e8f0; }
 .shortcut-inline { font-size: 11px; }
 kbd {
@@ -914,6 +916,9 @@ kbd {
   display: grid;
   grid-template-columns: 1fr 1fr auto;
   gap: 7px;
+}
+.voice-controls-row.two-col {
+  grid-template-columns: 1fr 1fr;
 }
 .voice-btn {
   display: inline-flex;

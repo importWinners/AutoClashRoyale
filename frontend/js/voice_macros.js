@@ -1,20 +1,9 @@
-/** Command composer, voice push-to-talk controls, quick plays, and history controls. */
+/** Command composer and voice push-to-talk controls. */
 function setLifecycle(stage, text, tone = "") {
   const chip = byId("lifecycle-chip");
   if (!chip) return;
   chip.textContent = text || "Idle";
   chip.className = "lifecycle-chip" + (tone ? " " + tone : "");
-}
-
-function addRecentPreset(cmdText) {
-  const row = byId("presets-row");
-  if (!row || [...row.querySelectorAll(".preset")].some(b => b.dataset.cmd === cmdText)) return;
-  const btn = item("button", cmdText, "preset");
-  btn.type = "button";
-  btn.dataset.cmd = cmdText;
-  btn.onclick = handle(() => submitCommandText(cmdText));
-  row.prepend(btn);
-  while (row.children.length > 4) row.lastChild.remove();
 }
 
 async function submitCommandText(text) {
@@ -32,9 +21,6 @@ async function submitCommandText(text) {
     setLifecycle("queued", `${first.card} → ${first.position.zone} · Queued`, "wait");
     flashArenaTarget(first.position);
     showDeployPointer(first.card, first.position);
-    if (res.commands.length === 1 && !trimmed.toLowerCase().includes("here")) {
-      addRecentPreset(`${first.card} ${first.position.zone}`);
-    }
   }
 }
 
@@ -43,49 +29,6 @@ byId("command").onsubmit = handle(async () => {
   await submitCommandText(text);
   byId("text").value = "";
 });
-
-byId("cancel-next-btn").onclick = handle(() => submitCommandText("Cancel the next command"));
-
-function initDefaultRecent() {
-  ["Knight E3", "Fireball B5"].forEach(cmd => addRecentPreset(cmd));
-}
-initDefaultRecent();
-
-function renderSavedMacros(macrosMap) {
-  savedMacros = macrosMap || {};
-  const chipRow = byId("macros-row");
-  if (!chipRow) return;
-  const entries = Object.entries(savedMacros).sort((a, b) => a[0].localeCompare(b[0]));
-  chipRow.replaceChildren(...entries.map(([name, exp]) => {
-    const btn = item("button", name, "preset macro-chip");
-    btn.type = "button";
-    btn.title = `Macro: ${exp}`;
-    btn.onclick = handle(() => submitCommandText(name));
-    return btn;
-  }));
-}
-
-async function fetchMacros() {
-  const res = await fetch("/api/macros");
-  if (res.ok) renderSavedMacros(await res.json());
-}
-fetchMacros().catch(err => {
-  if (byId("error")) byId("error").textContent = err.message;
-});
-
-byId("audio-settings-btn").onclick = () => {
-  const pop = byId("audio-settings-pop");
-  pop.hidden = !pop.hidden;
-  byId("audio-settings-btn").setAttribute("aria-expanded", String(!pop.hidden));
-};
-
-byId("tts-toggle").onchange = handle(() => post("tts", {enabled: byId("tts-toggle").checked}));
-if (byId("wake-toggle")) {
-  byId("wake-toggle").onchange = handle(() => post("listening/noise-filter", {
-    noise_gate: true,
-    require_wake_word: byId("wake-toggle").checked,
-  }));
-}
 
 byId("listen-toggle").onclick = handle(async () => {
   if (latestData?.listening) await post("listening/stop");
@@ -113,10 +56,3 @@ const endPtt = () => {
 pttBtn.onpointerup = endPtt;
 pttBtn.onpointerleave = endPtt;
 pttBtn.onpointercancel = endPtt;
-
-byId("toggle-history").onclick = () => {
-  historyExpanded = !historyExpanded;
-  byId("toggle-history").setAttribute("aria-expanded", String(historyExpanded));
-  byId("history").hidden = !historyExpanded;
-  if (latestData) render(latestData);
-};

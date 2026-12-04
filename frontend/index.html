@@ -36,20 +36,15 @@
   </header>
 
   <main id="workspace-main" tabindex="-1">
-    <!-- LEFT HERO STAGE: LIVE PHONE MIRROR + HAND + ELIXIR -->
+    <!-- LEFT COLUMN: PORTRAIT LIVE PHONE MIRROR -->
     <section class="arena-panel" aria-labelledby="feed-heading">
       <div class="arena-header">
         <div class="arena-title-group">
-          <h2 id="feed-heading">Phone Mirror</h2>
+          <h2 id="feed-heading">SM A266B</h2>
           <span id="stream-pill" class="stream-pill mono">Connecting…</span>
         </div>
-        <div class="arena-tools" role="toolbar" aria-label="Phone view controls">
-          <div class="mini-seg" id="mouse-mode-switch">
-            <button type="button" id="mouse-deploy-btn" class="mini-seg-btn active" aria-pressed="true" title="Click or hover + here to deploy selected card">Deploy</button>
-            <button type="button" id="mouse-touch-btn" class="mini-seg-btn" aria-pressed="false" title="Click or drag directly on phone screen">Touch</button>
-          </div>
+        <div class="arena-tools" role="toolbar" aria-label="Arena grid overlay">
           <button type="button" id="toggle-grid" class="mini-btn active" aria-pressed="true" aria-label="Toggle A1 to H6 arena grid overlay">Grid</button>
-          <button type="button" id="expand-screen" class="mini-btn" aria-pressed="false" aria-label="Expand arena view">Expand</button>
         </div>
       </div>
 
@@ -73,46 +68,16 @@
         <div id="touch-ripple" aria-hidden="true" hidden></div>
         <div id="hover-target-hud" class="hover-target-hud mono" aria-hidden="true" hidden></div>
       </div>
-
-      <div id="hand" role="group" aria-label="Active hand cards (hotkeys 1 to 4)"></div>
-
-      <div class="elixir">
-        <div class="elixir-head">
-          <div class="elixir-title-group">
-            <label for="elixir">Elixir</label>
-            <span id="elixir-state-tag" class="elixir-state-tag" hidden>Out of battle</span>
-          </div>
-          <span id="amount" class="elixir-value mono" aria-live="polite">— / 10</span>
-        </div>
-        <div class="elixir-track">
-          <meter id="elixir" min="0" max="10" value="0" aria-label="Elixir value" hidden></meter>
-          <div class="elixir-bar" id="elixir-bar" role="progressbar" aria-label="Elixir bar (0 to 10)" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0" aria-valuetext="0.0 of 10 elixir">
-            <div class="elixir-fill" id="elixir-fill"></div>
-            <div class="elixir-ticks" aria-hidden="true">
-              <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-            </div>
-          </div>
-          <div class="elixir-pips mono" aria-hidden="true">
-            <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span>
-            <span>6</span><span>7</span><span>8</span><span>9</span><span>10</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="arena-meta-footer minimal-footer">
-        <span class="muted small-label">Click cell to deploy · Shift+Click to draft · Right-hand card selects</span>
-        <span id="pointer-readout" class="pointer-pill mono">—</span>
-      </div>
     </section>
 
-    <!-- RIGHT COLUMN: CLEAN PRESENTATION CONTROL DESK -->
+    <!-- RIGHT COLUMN: VOICE, HAND/ELIXIR, AI DEFENSE & ACTION QUEUE -->
     <div class="workspace-col">
-      <!-- 1. VOICE & COMMAND CARD -->
+      <!-- 1. VOICE & COMMAND -->
       <section class="play-command-card" aria-label="Voice and command controls">
         <form id="command" class="composer-form">
           <div class="composer-label-row">
             <label for="text" class="composer-label">Voice &amp; Command</label>
-            <span class="shortcut-inline muted"><kbd>Space</kbd> talk · <kbd>1–4</kbd> card</span>
+            <select id="mic" class="mic-inline" aria-label="Microphone device"><option value="">Default microphone</option></select>
           </div>
           <div class="command-bar">
             <input id="text" maxlength="500" placeholder="Knight E3, then Fireball B5" autocomplete="off" required>
@@ -120,7 +85,7 @@
           </div>
         </form>
 
-        <div class="voice-controls-row">
+        <div class="voice-controls-row two-col">
           <button type="button" id="ptt" class="voice-btn" aria-label="Hold to talk (or hold Space)">
             <span class="voice-dot" aria-hidden="true"></span>
             Hold to Talk
@@ -129,29 +94,6 @@
           <button type="button" id="listen-toggle" class="voice-btn" aria-pressed="false" aria-label="Toggle continuous microphone listening">
             Continuous: Off
           </button>
-          <button type="button" id="audio-settings-btn" class="icon-btn" title="Device, Mic &amp; Demo Options" aria-label="Device, microphone and demo settings" aria-expanded="false" aria-controls="audio-settings-pop">
-            <span aria-hidden="true">⚙</span>
-          </button>
-        </div>
-
-        <div id="audio-settings-pop" class="settings-drawer" hidden>
-          <div class="settings-grid">
-            <label class="field-stack">
-              <span class="field-caption">Microphone</span>
-              <select id="mic" aria-label="Microphone device"><option value="">Default microphone</option></select>
-            </label>
-            <label class="field-stack">
-              <span class="field-caption">Phone Device</span>
-              <select id="device" aria-label="Android device"><option value="">SM A266B</option></select>
-            </label>
-          </div>
-          <div class="settings-footer">
-            <label class="toggle-pill"><input type="checkbox" id="tts-toggle"> Spoken TTS</label>
-            <label class="toggle-pill"><input type="checkbox" id="wake-toggle"> Wake word</label>
-            <button type="button" id="reconnect-btn" class="mini-btn">Reconnect Phone</button>
-            <button type="button" id="dry-toggle-btn" class="mini-btn" aria-pressed="false">Dry Run: Off</button>
-          </div>
-          <p id="devices-status" class="muted small-label" role="status" aria-live="polite"></p>
         </div>
 
         <div class="voice-telemetry-box">
@@ -172,7 +114,38 @@
         </div>
       </section>
 
-      <!-- 2. AI TACTICAL DEFENSE CARD -->
+      <!-- 2. ACTIVE HAND & ELIXIR -->
+      <section class="deck-card" aria-label="Active hand and elixir">
+        <div class="deck-header">
+          <h2>Active Hand</h2>
+          <span class="muted small-label"><kbd class="kbd-inline">1–4</kbd> select · Click grid to deploy</span>
+        </div>
+        <div id="hand" role="group" aria-label="Active hand cards (hotkeys 1 to 4)"></div>
+        <div class="elixir">
+          <div class="elixir-head">
+            <div class="elixir-title-group">
+              <label for="elixir">Elixir</label>
+              <span id="elixir-state-tag" class="elixir-state-tag" hidden>Out of battle</span>
+            </div>
+            <span id="amount" class="elixir-value mono" aria-live="polite">— / 10</span>
+          </div>
+          <div class="elixir-track">
+            <meter id="elixir" min="0" max="10" value="0" aria-label="Elixir value" hidden></meter>
+            <div class="elixir-bar" id="elixir-bar" role="progressbar" aria-label="Elixir bar (0 to 10)" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0" aria-valuetext="0.0 of 10 elixir">
+              <div class="elixir-fill" id="elixir-fill"></div>
+              <div class="elixir-ticks" aria-hidden="true">
+                <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+              </div>
+            </div>
+            <div class="elixir-pips mono" aria-hidden="true">
+              <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span>
+              <span>6</span><span>7</span><span>8</span><span>9</span><span>10</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. AI TACTICAL DEFENSE -->
       <section aria-label="AI Tactical Defense">
         <div id="ai-tactical-bar" class="ai-tactical-bar">
           <div class="ai-tactical-info">
@@ -186,42 +159,21 @@
         </div>
       </section>
 
-      <!-- 3. QUICK PLAYS & LIVE ACTION QUEUE -->
+      <!-- 4. ACTION QUEUE & RECENT ACTIVITY -->
       <section id="queue-card" class="queue-card collapsed" aria-labelledby="queue-heading">
-        <div class="presets-wrap">
-          <div class="presets-head">
-            <span class="muted small-label">Quick Plays</span>
-            <button type="button" class="mini-btn danger-subtle" data-cmd="Cancel the next command" id="cancel-next-btn">Cancel Next</button>
-          </div>
-          <div class="presets" id="presets-row" role="group" aria-label="Recent commands"></div>
-          <div class="presets macros-chips" id="macros-row" role="group" aria-label="Saved voice macros"></div>
-        </div>
-
-        <div class="section-title queue-header queue-sep">
+        <div class="section-title queue-header">
           <div class="queue-summary-left">
             <h2 id="queue-heading">Action Queue</h2>
             <span id="pending" class="muted mono" aria-live="polite">empty</span>
           </div>
           <div class="actions">
-            <button id="toggle-history" type="button" class="mini-btn" aria-expanded="false" aria-controls="history">History (0)</button>
             <button id="clear" type="button" class="mini-btn" hidden>Clear</button>
           </div>
         </div>
         <ul id="active-queue-list" class="active-queue-list" aria-label="Pending actions" hidden></ul>
-        <ol id="history" aria-label="Executed command history" hidden></ol>
+        <ol id="history" aria-label="Recent command history" hidden></ol>
       </section>
     </div>
   </main>
-
-  <dialog id="live-dialog" class="live-dialog" aria-modal="true" aria-labelledby="live-dialog-title" aria-describedby="live-dialog-desc">
-    <h2 id="live-dialog-title">Arm Live Phone Input?</h2>
-    <p id="live-dialog-desc" class="muted">Live mode dispatches real ADB touches to SM A266B.</p>
-    <ul id="live-preflight-list" class="preflight-list"></ul>
-    <p id="live-dialog-error" class="error-inline"></p>
-    <div class="actions dialog-actions">
-      <button type="button" id="live-cancel" class="secondary">Cancel</button>
-      <button type="button" id="live-confirm" class="stop-btn">Enable Live Mode</button>
-    </div>
-  </dialog>
 </body>
 </html>
