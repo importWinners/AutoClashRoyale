@@ -190,7 +190,7 @@ async def _security_headers(request, call_next):
         "img-src 'self' data: blob:; connect-src 'self' ws: wss:; "
         "object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
     )
-    if request.url.path.startswith("/api/"):
+    if request.url.path.startswith("/api/") or request.url.path in {"/", "/index.html", "/style.css", "/app.js"} or request.url.path.startswith("/js/"):
         response.headers.setdefault("Cache-Control", "no-store")
     return response
 

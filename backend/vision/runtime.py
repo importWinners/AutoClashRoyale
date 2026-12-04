@@ -231,11 +231,16 @@ async def vision_loop(app: FastAPI, controller: RealGameController | None = None
                     engine, last_tick, fps, source, static_frame, captured_at, frame_time, bool(video_frame),
                 )
                 last_error_sig = None
-                sig = (source, bool(state and state.match_active), state.connected if state else True)
-                if sig != last_vision_sig:
-                    last_vision_sig = sig
-                    engine.emit("vision", source=source, match_active=bool(state and state.match_active),
-                                connected=bool(state and state.connected))
+                if state is not None:
+                    sig = (source, bool(state.match_active), bool(state.connected))
+                    if sig != last_vision_sig:
+                        last_vision_sig = sig
+                        engine.emit(
+                            "vision",
+                            source=source,
+                            match_active=bool(state.match_active),
+                            connected=bool(state.connected),
+                        )
             except asyncio.CancelledError:
                 raise
             except (RuntimeError, OSError, TimeoutError, ValueError, struct.error, AttributeError) as exc:
