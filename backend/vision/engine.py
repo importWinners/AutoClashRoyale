@@ -320,9 +320,24 @@ class VisionEngine:
             return False, False
         ax1, ay1, ax2, ay2 = arena_box
         aw, ah = ax2 - ax1, ay2 - ay1
+        floor_crop = frame[
+            ay1 + round(0.32 * ah):ay1 + round(0.42 * ah),
+            ax1 + round(0.42 * aw):ax1 + round(0.58 * aw),
+        ]
+        floor_med = None
+        if floor_crop.size > 0:
+            fhsv = self.cv.cvtColor(floor_crop, self.cv.COLOR_BGR2HSV)
+            med = self.np.median(fhsv.reshape(-1, 3), axis=0)
+            if float(med[1]) >= 45:
+                floor_med = med
+
         regions = (
             (ax1 + round(0.11 * aw), ay1 + round(0.085 * ah), ax1 + round(0.29 * aw), ay1 + round(0.24 * ah)),
             (ax1 + round(0.71 * aw), ay1 + round(0.085 * ah), ax1 + round(0.89 * aw), ay1 + round(0.24 * ah)),
+        )
+        core_regions = (
+            (ax1 + round(0.14 * aw), ay1 + round(0.11 * ah), ax1 + round(0.26 * aw), ay1 + round(0.19 * ah)),
+            (ax1 + round(0.74 * aw), ay1 + round(0.11 * ah), ax1 + round(0.86 * aw), ay1 + round(0.19 * ah)),
         )
         for idx, (x1, y1, x2, y2) in enumerate(regions):
             crop = frame[y1:y2, x1:x2]
@@ -331,17 +346,30 @@ class VisionEngine:
             hsv = self.cv.cvtColor(crop, self.cv.COLOR_BGR2HSV)
             red_mask = ((hsv[:, :, 0] <= 12) | (hsv[:, :, 0] >= 165)) & (hsv[:, :, 1] >= 95) & (hsv[:, :, 2] >= 75)
             red_frac = float(red_mask.mean())
-            if red_frac >= 0.022:
+
+            floor_like = None
+            cx1, cy1, cx2, cy2 = core_regions[idx]
+            core = frame[cy1:cy2, cx1:cx2]
+            if floor_med is not None and core.size > 0:
+                chsv = self.cv.cvtColor(core, self.cv.COLOR_BGR2HSV)
+                dh = self.np.abs(chsv[:, :, 0].astype(self.np.int16) - int(floor_med[0]))
+                ds = self.np.abs(chsv[:, :, 1].astype(self.np.int16) - int(floor_med[1]))
+                dv = self.np.abs(chsv[:, :, 2].astype(self.np.int16) - int(floor_med[2]))
+                floor_like = float(((dh <= 12) & (ds <= 50) & (dv <= 50)).mean())
+
+            standing_nonred = floor_like is not None and floor_like < 0.42
+            is_rubble_floor = floor_like is None or floor_like >= 0.48
+            if red_frac >= 0.022 or standing_nonred:
                 self._tower_gone_streak[idx] = 0
                 if not self._tower_destroyed[idx]:
                     self._tower_seen_intact[idx] = True
-                elif not self._tower_confirmed_collapse[idx] and red_frac >= 0.04:
+                elif not self._tower_confirmed_collapse[idx] and (red_frac >= 0.03 or standing_nonred):
                     self._tower_recover_streak[idx] += 1
                     if self._tower_recover_streak[idx] >= 4:
                         self._tower_destroyed[idx] = False
                         self._tower_seen_intact[idx] = True
                         self._tower_recover_streak[idx] = 0
-            elif red_frac < 0.012:
+            elif red_frac < 0.012 and is_rubble_floor:
                 self._tower_recover_streak[idx] = 0
                 if not self._tower_destroyed[idx]:
                     self._tower_gone_streak[idx] += 1
