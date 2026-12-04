@@ -147,6 +147,25 @@ def test_tactical_counter_variants():
     proactive = recommend_counter_move(proactive_state)
     assert proactive is not None and proactive["card"] == "Miner"
 
+    # Without Miner, 7+ elixir builds a bridge attack toward enemy towers
+    attack_hand = [
+        HandCard(slot=1, card="Giant", cost=5, confidence=0.95),
+        HandCard(slot=2, card="Musketeer", cost=4, confidence=0.95),
+        HandCard(slot=3, card="Mini P.E.K.K.A", cost=4, confidence=0.95),
+        HandCard(slot=4, card="Fireball", cost=4, confidence=0.95),
+    ]
+    bridge_attack = recommend_counter_move(defend_state.model_copy(update={
+        "hand": attack_hand, "elixir": 7.5, "enemy_threats": [],
+    }))
+    assert bridge_attack is not None and bridge_attack["card"] == "Giant"
+    assert bridge_attack["zone"] in {"E2", "E5"}
+
+    # Once a tower falls, 5+ elixir attacks through the unlocked pocket (C2/C5)
+    pocket_attack = recommend_counter_move(defend_state.model_copy(update={
+        "hand": attack_hand, "elixir": 5.5, "enemy_left_destroyed": True, "enemy_threats": [],
+    }))
+    assert pocket_attack is not None and pocket_attack["zone"] == "C2"
+
 
 def test_frontend_wcag_accessibility_contract():
     root = Path(__file__).resolve().parents[1] / "frontend"

@@ -219,7 +219,7 @@ class Engine:
         if now - self._last_auto_at < 2.8:
             return []
         st = state or self.game.state()
-        if not st.connected or not st.match_active or not st.enemy_threats:
+        if not st.connected or not st.match_active:
             return []
         try:
             cmds = self.submit_ai_move()

@@ -172,7 +172,7 @@ function renderVoiceAndAI(data) {
   byId("ai-threat-pill").classList.toggle("active", threats.length > 0);
   byId("ai-threat-pill").textContent = threats.length ? `Enemy: ${threats.map(t => t.zone).join(", ")}` : "No threats";
   const rec = data.ai_suggestion;
-  byId("ai-suggest-text").textContent = rec ? `${rec.card} → ${rec.zone} · ${rec.reason}` : "Waiting for enemy threat or 9+ elixir";
+  byId("ai-suggest-text").textContent = rec ? `${rec.card} → ${rec.zone} · ${rec.reason}` : "Waiting for enemy or 7+ elixir to attack";
   byId("ai-play-btn").disabled = !rec || data.stopped;
 
   const autoOn = Boolean(data.auto_counter);

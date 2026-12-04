@@ -119,6 +119,16 @@ def test_ai_tactical_counter_and_voice_trigger():
         await engine.worker
         assert engine.history[0]["status"] == "simulated"
 
+        # Auto-play also launches proactive tower pushes with no active threats
+        game.enemy_threats = []
+        game.elixir = 8.0
+        engine.auto_counter = True
+        engine._last_auto_at = 0.0
+        auto_cmds = engine.maybe_auto_counter()
+        assert len(auto_cmds) == 1
+        await engine.worker
+        assert engine.history[0]["status"] == "simulated"
+
     asyncio.run(scenario())
 
 

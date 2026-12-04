@@ -19,6 +19,8 @@ RANGED_BACKLINE = {
 RANGED_OR_AIR = AIR_COUNTERS | RANGED_BACKLINE
 HEAVY_SPELLS = {"Fireball", "Poison", "Rocket", "Lightning", "Arrows", "Zap", "Giant Snowball", "Tornado"}
 POCKET_AGGRO = {"Knight", "Valkyrie", "Mini P.E.K.K.A", "Hog Rider", "Giant", "Ram Rider", "Elite Barbarians", "Bandit", "Royal Ghost"}
+PROACTIVE_TANKS = {"Giant", "Golem", "Royal Giant", "Lava Hound", "Electro Giant", "Goblin Giant", "Mega Knight", "P.E.K.K.A"}
+BRIDGE_ATTACKERS = {"Hog Rider", "Ram Rider", "Battle Ram", "Mini P.E.K.K.A", "Knight", "Valkyrie", "Prince", "Dark Prince", "Bandit", "Royal Ghost", "Elite Barbarians"}
 
 
 def xy_to_grid(x: float, y: float) -> str:
@@ -87,8 +89,62 @@ def _bridge_and_pressure_candidates(
     return candidates
 
 
+def _offensive_tower_push(state: GameState, affordable: list[str]) -> dict | None:
+    """Build proactive tower-attacking moves when no immediate enemy threats require defense."""
+    pocket_open = state.enemy_left_destroyed or state.enemy_right_destroyed
+    if state.elixir < (5.0 if pocket_open else 7.0):
+        return None
+
+    # Target a standing Princess Tower first when both are intact; alternate lanes smoothly.
+    right_lane = (
+        state.enemy_left_destroyed and not state.enemy_right_destroyed
+    ) or (not state.enemy_left_destroyed and not state.enemy_right_destroyed and int(state.timestamp // 12) % 2 == 1)
+    bx = 0.78 if right_lane else 0.22
+    lane_label = "right" if right_lane else "left"
+
+    candidates: list[tuple[str, float, float, str]] = []
+    if "Miner" in affordable:
+        candidates.append(("Miner", bx, 0.21, f"Miner tower attack ({lane_label})"))
+    if state.enemy_left_destroyed:
+        px, pz = 0.25, "C2"
+        if (p := _pick_card(affordable, POCKET_AGGRO | PROACTIVE_TANKS | SPLASH_AND_MELEE | RANGED_OR_AIR)):
+            candidates.append((p, px, 0.3125, f"Attack King Tower via Left Pocket ({pz})"))
+    if state.enemy_right_destroyed:
+        px, pz = 0.75, "C5"
+        if (p := _pick_card(affordable, POCKET_AGGRO | PROACTIVE_TANKS | SPLASH_AND_MELEE | RANGED_OR_AIR)):
+            candidates.append((p, px, 0.3125, f"Attack King Tower via Right Pocket ({pz})"))
+
+    if (tank := _pick_card(affordable, PROACTIVE_TANKS)):
+        candidates.append((tank, bx, 0.55, f"Bridge tank push on {lane_label} tower"))
+    if (atk := _pick_card(affordable, BRIDGE_ATTACKERS)):
+        candidates.append((atk, bx, 0.56, f"Bridge attack on {lane_label} tower"))
+    if (sup := _pick_card(affordable, RANGED_OR_AIR)):
+        candidates.append((sup, bx, 0.65, f"Support push toward {lane_label} tower"))
+    if state.elixir >= 9.0:
+        troop = next((c for c in affordable if CARDS[c]["type"] == "troop"), None)
+        if troop:
+            candidates.append((troop, bx, 0.60, f"High-elixir push on {lane_label} tower"))
+        if (spell := _pick_card(affordable, HEAVY_SPELLS)):
+            sx = 0.50 if (state.enemy_left_destroyed and state.enemy_right_destroyed) else bx
+            sy = 0.10 if (state.enemy_left_destroyed and state.enemy_right_destroyed) else 0.18
+            candidates.append((spell, sx, sy, "Direct spell damage on enemy tower"))
+
+    for card, x, y, reason in candidates:
+        ok, _ = is_position_allowed(card, x, y, state)
+        if ok:
+            return {
+                "card": card,
+                "zone": xy_to_grid(x, y),
+                "x": x,
+                "y": y,
+                "reason": reason,
+                "threat_zone": None,
+            }
+    return None
+
+
 def recommend_counter_move(state: GameState) -> dict | None:
-    """Select the highest-value legal counter play from current hand, elixir, and enemy positions."""
+    """Select the highest-value legal defense or tower-attack play from hand, elixir, and threats."""
     if not state.connected or not state.match_active:
         return None
     affordable = [
@@ -119,14 +175,4 @@ def recommend_counter_move(state: GameState) -> dict | None:
                     "threat_zone": t.zone,
                 }
 
-    # Proactive move if at high elixir (9+) and no enemies visible
-    if state.elixir >= 9.0:
-        if "Miner" in affordable:
-            return {"card": "Miner", "zone": "B2", "x": 0.20, "y": 0.21, "reason": "9+ elixir Miner chip", "threat_zone": None}
-        if state.enemy_left_destroyed and (p := _pick_card(affordable, POCKET_AGGRO)):
-            return {"card": p, "zone": "D2", "x": 0.22, "y": 0.38, "reason": "9+ elixir Left Pocket push", "threat_zone": None}
-        if state.enemy_right_destroyed and (p := _pick_card(affordable, POCKET_AGGRO)):
-            return {"card": p, "zone": "D5", "x": 0.78, "y": 0.38, "reason": "9+ elixir Right Pocket push", "threat_zone": None}
-        troop = next((c for c in affordable if CARDS[c]["type"] == "troop"), affordable[0])
-        return {"card": troop, "zone": "H3", "x": 0.42, "y": 0.92, "reason": "Cycle troop at back (9+ elixir)", "threat_zone": None}
-    return None
+    return _offensive_tower_push(state, affordable)
