@@ -855,6 +855,8 @@ button.mini-btn.auto-on {
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
 }
+.tab-bar.tab-bar-2 { grid-template-columns: repeat(2, 1fr); }
+.advanced-stack { display: grid; gap: 12px; margin-top: 10px; }
 .tab-btn {
   background: transparent;
   border: 1px solid transparent;

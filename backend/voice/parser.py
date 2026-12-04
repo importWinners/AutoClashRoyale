@@ -65,7 +65,7 @@ RELATIVE_OFFSETS = {
 POINTER_ZONES = {"here", "there", "pointer", "mouse", "cursor", "this spot"}
 
 
-def match_card(spoken: str, min_score: float = 0.80, min_margin: float = 0.08) -> tuple[str, float]:
+def match_card(spoken: str, min_score: float = 0.74, min_margin: float = 0.08) -> tuple[str, float]:
     """Fuzzy-match a spoken card phrase against CARDS and aliases, rejecting ambiguous matches."""
     for name, details in CARDS.items():
         if any(spoken == normalize(alias) for alias in [name, *details["aliases"]]):
@@ -127,6 +127,7 @@ ROW_WORDS = {
     "age": "H",
     "edge": "H",
     "each": "H",
+    "eight": "H",
     "hotel": "H",
 }
 NUMBER_WORDS = {
@@ -145,10 +146,11 @@ NUMBER_WORDS = {
     "fine": "5",
     "six": "6",
     "sick": "6",
+    "sax": "6",
     "fix": "6",
 }
 _TRAILING_VOICE_FILLER = {"please", "now", "fast", "quickly", "bro", "here"}
-_AMBIGUOUS_ROW_TOKENS = {"the", "he", "if", "of", "off"}
+_AMBIGUOUS_ROW_TOKENS = {"the", "he", "if", "of", "off", "eight"}
 
 
 def grid_to_xy(label: str) -> tuple[float, float]:

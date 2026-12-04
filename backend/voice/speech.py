@@ -43,7 +43,7 @@ class Release:
 class AdaptiveNoiseGate:
     """Tracks ambient room noise floor and gates background chatter/hum."""
 
-    def __init__(self, min_rms: float = 110.0, snr_multiplier: float = 1.8, hangover_chunks: int = 6):
+    def __init__(self, min_rms: float = 45.0, snr_multiplier: float = 1.35, hangover_chunks: int = 12):
         self.min_rms = min_rms
         self.snr_multiplier = snr_multiplier
         self.hangover_chunks = hangover_chunks
@@ -59,8 +59,7 @@ class AdaptiveNoiseGate:
         if rms >= threshold:
             self._hangover = self.hangover_chunks
             return True
-        # Slowly adapt noise floor upward or downward to match ambient room level
-        self.noise_floor = max(60.0, min(2200.0, self.noise_floor * 0.94 + rms * 0.06))
+        self.noise_floor = max(35.0, min(1600.0, self.noise_floor * 0.94 + rms * 0.06))
         if self._hangover > 0:
             self._hangover -= 1
             return True
@@ -68,23 +67,22 @@ class AdaptiveNoiseGate:
 
 
 def denoise_pcm(pcm_bytes: bytes) -> bytes:
-    """Remove DC offset and attenuate low-frequency room rumble/hum via pre-emphasis."""
+    """Remove DC offset from PCM-16 audio without attenuating vocal formants."""
     import numpy as np
 
     samples = np.frombuffer(pcm_bytes, dtype="<i2").astype(np.float32)
     if samples.size < 2:
         return pcm_bytes
     samples -= samples.mean()
-    filtered = np.empty_like(samples)
-    filtered[0] = samples[0]
-    filtered[1:] = samples[1:] - 0.92 * samples[:-1]
-    return np.clip(filtered, -32768, 32767).astype("<i2").tobytes()
+    return np.clip(samples, -32768, 32767).astype("<i2").tobytes()
 
 
 class MicrophoneSpeech:
+    """Base threaded sounddevice capture manager with adaptive noise gating and PTT."""
+
     def __init__(self, min_confidence: float | None = None):
         self.min_confidence = (
-            float(os.getenv("VOICE_MIN_CONFIDENCE", "0.55"))
+            float(os.getenv("VOICE_MIN_CONFIDENCE", "0.38"))
             if min_confidence is None else min_confidence
         )
         self.noise_gate_enabled = os.getenv("VOICE_NOISE_GATE", "1") == "1"
@@ -126,7 +124,7 @@ class MicrophoneSpeech:
         last_level = 0.0
         gate = self.noise_gate
         gate_was_open = False
-        pre_roll: deque[bytes] = deque(maxlen=2)
+        pre_roll: deque[bytes] = deque(maxlen=4)
 
         def callback(indata, frames, timing, status):
             nonlocal last_level, gate_was_open
@@ -191,14 +189,15 @@ class MicrophoneSpeech:
         self.thread.start()
 
     def _sample_rate(self, sd, device) -> int:
+        if hasattr(sd, "check_input_settings"):
+            err_cls = getattr(sd, "PortAudioError", OSError)
+            try:
+                sd.check_input_settings(device=device, samplerate=16000, channels=1, dtype="int16")
+                return 16000
+            except (ValueError, OSError, err_cls):
+                pass
         rate = int(sd.query_devices(device, "input")["default_samplerate"])
-        if rate >= 16000:
-            return rate
-        try:
-            sd.check_input_settings(device=device, samplerate=16000, channels=1, dtype="int16")
-            return 16000
-        except Exception:
-            return max(8000, rate)
+        return max(8000, rate)
 
     def stop(self) -> None:
         with self._gate:
@@ -231,7 +230,7 @@ def build_domain_grammar() -> str:
 
     phrases: set[str] = {
         "[unk]", "then", "and", "here", "there", *FILLER,
-        *(w for w in ROW_WORDS if w != "aitch"),
+        *(w for w in ROW_WORDS if w not in {"aitch", "ef"}),
         *NUMBER_WORDS.keys(),
     }
     for name, details in CARDS.items():
@@ -240,13 +239,16 @@ def build_domain_grammar() -> str:
     _add_normalized(phrases, CONTROL, normalize)
     _add_normalized(phrases, load_macros(), normalize)
 
-    num_tokens = ("one", "won", "two", "to", "too", "three", "tree", "four", "for", "five", "six")
+    num_tokens = ("one", "won", "two", "to", "too", "three", "tree", "free", "four", "for", "or", "five", "fine", "six", "sick", "sax", "fix")
     row_tokens = (
         *"abcdefgh",
         "ay", "eh", "hey", "alpha", "be", "bee", "bravo", "see", "sea", "charlie",
-        "dee", "the", "delta", "ee", "he", "echo", "if", "of", "off", "foxtrot",
-        "gee", "ji", "golf", "age", "edge", "each", "hotel",
+        "dee", "the", "they", "delta", "ee", "he", "echo", "if", "of", "off", "foxtrot",
+        "gee", "ji", "golf", "age", "edge", "each", "eight", "hotel",
     )
+    phrases.update(num_tokens)
+    phrases.update(row_tokens)
+    phrases.update({"mini", "valk", "musket", "at", "on", "to"})
     phrases.update(f"{row} {num}" for row in row_tokens for num in num_tokens)
     return json.dumps(sorted(phrases))
 
@@ -370,6 +372,8 @@ class VoskSpeech(MicrophoneSpeech):
                     buffered_text.append(result.get("text", ""))
                 else:
                     text, confidence = _vosk_result(result)
+                    if text and _is_complete_command(text):
+                        confidence = max(confidence or 0.78, 0.78)
                     emit(text, True, confidence, started)
                 previous = ""
                 stable_count = 0
