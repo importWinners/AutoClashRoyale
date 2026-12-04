@@ -544,9 +544,11 @@ async def events(socket: WebSocket) -> None:
     await socket.accept()
     try:
         while True:
-            await socket.send_json(snapshot())
+            snap = snapshot()
+            await socket.send_json(snap)
+            ws_interval = 0.06 if snap["state"]["match_active"] else 0.15
             with suppress(TimeoutError):
-                message = await asyncio.wait_for(socket.receive(), timeout=0.25)
+                message = await asyncio.wait_for(socket.receive(), timeout=ws_interval)
                 if message["type"] == "websocket.disconnect":
                     return
     except (WebSocketDisconnect, OSError):

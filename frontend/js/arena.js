@@ -280,6 +280,129 @@ function syncMarkerExpiries(rows) {
   }
 }
 
+const ENEMY_GRACE_MS = 240;
+const trackedEnemies = [];
+let enemyRafId = 0;
+let lastEnemyRafAt = 0;
+
+function clearEnemyTracker() {
+  if (enemyRafId) {
+    cancelAnimationFrame(enemyRafId);
+    enemyRafId = 0;
+  }
+  trackedEnemies.forEach(tr => tr.element.remove());
+  trackedEnemies.length = 0;
+}
+
+function applyTrackTransform(tr, box) {
+  const w = Math.max(22, tr.w * box.width);
+  const h = Math.max(24, tr.h * box.height);
+  const x = box.left + tr.x * box.width - w / 2;
+  const y = box.top + tr.y * box.height - 2;
+  tr.element.style.width = `${w.toFixed(1)}px`;
+  tr.element.style.height = `${h.toFixed(1)}px`;
+  tr.element.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+  if (tr.labelEl.textContent !== tr.zone) tr.labelEl.textContent = tr.zone;
+}
+
+function tickEnemyBoxes(ts) {
+  enemyRafId = 0;
+  if (!trackedEnemies.length || !latestData) return;
+  const dt = lastEnemyRafAt ? Math.min(0.06, Math.max(0.004, (ts - lastEnemyRafAt) / 1000)) : 0.016;
+  lastEnemyRafAt = ts;
+  const now = Date.now();
+  const alpha = 1 - Math.exp(-dt * 20);
+  const box = arenaRect(latestData);
+
+  for (let i = trackedEnemies.length - 1; i >= 0; i -= 1) {
+    const tr = trackedEnemies[i];
+    if (now - tr.lastSeenAt > ENEMY_GRACE_MS) {
+      tr.element.remove();
+      trackedEnemies.splice(i, 1);
+      continue;
+    }
+    tr.x += (tr.targetX - tr.x) * alpha;
+    tr.y += (tr.targetY - tr.y) * alpha;
+    tr.w += (tr.targetW - tr.w) * alpha;
+    tr.h += (tr.targetH - tr.h) * alpha;
+    applyTrackTransform(tr, box);
+  }
+  if (trackedEnemies.length) {
+    enemyRafId = requestAnimationFrame(tickEnemyBoxes);
+  } else {
+    lastEnemyRafAt = 0;
+  }
+}
+
+function syncEnemyTracker(enemyEl, threats, box) {
+  const now = Date.now();
+  const unmatchedTracks = new Set(trackedEnemies.map((_, i) => i));
+  const newThreats = [];
+
+  for (const t of threats) {
+    let bestIdx = -1;
+    let bestDist = 0.20;
+    for (const i of unmatchedTracks) {
+      const tr = trackedEnemies[i];
+      const d = Math.hypot(t.x - tr.targetX, t.y - tr.targetY);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx !== -1) {
+      unmatchedTracks.delete(bestIdx);
+      const tr = trackedEnemies[bestIdx];
+      tr.targetX = t.x;
+      tr.targetY = t.y;
+      tr.targetW = t.w || 0.10;
+      tr.targetH = t.h || 0.11;
+      tr.zone = t.zone;
+      tr.lastSeenAt = now;
+    } else {
+      newThreats.push(t);
+    }
+  }
+
+  for (const t of newThreats) {
+    const el = document.createElement("div");
+    el.className = "enemy-box";
+    const lbl = document.createElement("span");
+    lbl.className = "enemy-box-label";
+    lbl.textContent = t.zone;
+    el.append(lbl);
+    enemyEl.append(el);
+    const tr = {
+      element: el,
+      labelEl: lbl,
+      x: t.x,
+      y: t.y,
+      w: t.w || 0.10,
+      h: t.h || 0.11,
+      targetX: t.x,
+      targetY: t.y,
+      targetW: t.w || 0.10,
+      targetH: t.h || 0.11,
+      zone: t.zone,
+      lastSeenAt: now,
+    };
+    applyTrackTransform(tr, box);
+    trackedEnemies.push(tr);
+  }
+
+  for (let i = trackedEnemies.length - 1; i >= 0; i -= 1) {
+    if (now - trackedEnemies[i].lastSeenAt > ENEMY_GRACE_MS) {
+      trackedEnemies[i].element.remove();
+      trackedEnemies.splice(i, 1);
+    }
+  }
+
+  if (trackedEnemies.length && !enemyRafId) {
+    lastEnemyRafAt = 0;
+    enemyRafId = requestAnimationFrame(tickEnemyBoxes);
+  }
+}
+
 function renderMarkers(data) {
   layoutArenaGrid(data);
   const phoneVisible = data.mode !== "Simulation";
@@ -287,17 +410,13 @@ function renderMarkers(data) {
   const enemyEl = byId("enemy-markers");
   if (phoneVisible && (!data.frame_available || !data.calibration?.arena)) {
     markersEl.replaceChildren();
+    clearEnemyTracker();
     enemyEl.replaceChildren();
     return;
   }
   const box = arenaRect(data);
   const threats = data.state?.enemy_threats || [];
-  enemyEl.replaceChildren(...threats.map(t => {
-    const marker = item("div", `Enemy ${t.zone}`, "marker enemy-threat");
-    marker.style.left = (box.left + t.x * box.width) + "px";
-    marker.style.top = (box.top + t.y * box.height) + "px";
-    return marker;
-  }));
+  syncEnemyTracker(enemyEl, threats, box);
 
   const rows = data.history
     .filter(row => row.status === "simulated" || row.status === "success" || row.status === "input_sent")

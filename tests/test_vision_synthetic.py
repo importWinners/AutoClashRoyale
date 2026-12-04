@@ -419,6 +419,8 @@ def test_enemy_threat_detection_ignores_static_towers(calibrated_vision):
     assert st.enemy_threats[0].zone == "F2"
     assert st.enemy_threats[0].lane == "left"
     assert st.enemy_threats[0].severity == "high"
+    assert 0.08 <= st.enemy_threats[0].w <= 0.16
+    assert 0.09 <= st.enemy_threats[0].h <= 0.18
 
 
 def test_enemy_threat_detection_ignores_red_toast_and_own_tower_rubble(calibrated_vision):

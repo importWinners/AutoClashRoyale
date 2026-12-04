@@ -442,22 +442,32 @@ class VisionEngine:
             all_blobs.append((cx, cy, float(x) / aw, float(x + bw) / aw, int(bw), int(bh), int(area)))
 
         suppressed = self._suppress_red_toasts(all_blobs)
-        found = [
-            (cx, cy, area)
+        raw_found = [
+            (cx, cy, area, bw / aw, bh / ah)
             for idx, (cx, cy, _, _, bw, bh, area) in enumerate(all_blobs)
             if idx not in suppressed and bw <= max_bw and bh <= max_bh and area <= aw * ah * 0.05
         ]
-        found.sort(key=lambda item: (item[1], item[2]), reverse=True)
+        raw_found.sort(key=lambda item: (item[1], item[2]), reverse=True)
+        found = []
+        for candidate in raw_found:
+            cx, cy = candidate[0], candidate[1]
+            if any(((cx - kx) ** 2 + (cy - ky) ** 2) < 0.0022 for kx, ky, *_ in found):
+                continue
+            found.append(candidate)
         threats: list[EnemyThreat] = []
-        for cx, cy, _ in found[:4]:
+        for cx, cy, _, bw_norm, _ in found[:4]:
             col = min(GRID_COLS, max(1, int(cx * GRID_COLS) + 1))
             row = min(len(GRID_ROWS) - 1, max(0, int(cy * len(GRID_ROWS))))
             lane = "left" if cx < 0.42 else "right" if cx > 0.58 else "center"
             severity = "high" if cy >= 0.50 else "medium" if cy >= 0.30 else "low"
+            box_w = max(0.085, min(0.16, bw_norm * 1.45))
+            box_h = max(0.095, min(0.175, box_w * 1.15))
             threats.append(EnemyThreat(
                 zone=f"{GRID_ROWS[row]}{col}",
                 x=round(cx, 4),
                 y=round(cy, 4),
+                w=round(box_w, 4),
+                h=round(box_h, 4),
                 lane=lane,
                 severity=severity,
             ))
@@ -560,8 +570,11 @@ class VisionEngine:
                                 self.cv.FONT_HERSHEY_SIMPLEX, 0.5, (0, 230, 120), 2)
             for t in enemy_threats:
                 px, py = ax1 + round(t.x * aw), ay1 + round(t.y * ah)
-                self.cv.circle(debug_img, (px, py), 10, (50, 60, 255), 2)
-                self.cv.putText(debug_img, f"Enemy {t.zone}", (px + 12, max(ay1 + 16, py + 4)),
+                bw, bh = round(t.w * aw), round(t.h * ah)
+                rx1, ry1 = px - bw // 2, py
+                rx2, ry2 = rx1 + bw, ry1 + bh
+                self.cv.rectangle(debug_img, (rx1, ry1), (rx2, ry2), (50, 60, 255), 2)
+                self.cv.putText(debug_img, t.zone, (rx1, max(ay1 + 14, ry1 - 4)),
                                 self.cv.FONT_HERSHEY_SIMPLEX, 0.45, (70, 80, 255), 2)
 
         state = GameState(timestamp=time(), match_active=active, connected=valid,

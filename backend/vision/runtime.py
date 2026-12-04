@@ -212,7 +212,7 @@ async def vision_loop(app: FastAPI, controller: RealGameController | None = None
                     sequence, video_frame, png, static_frame,
                     width, height, frame_time, source,
                 ) = await _capture_next_frame(video, stream, controller, sequence, bool(last_tick))
-                analysis_interval = 0.45 if static_frame else 0.20
+                analysis_interval = 0.45 if static_frame else 0.08
                 analyze_now = source != engine.capture_source or time.monotonic() - last_analysis >= analysis_interval
                 captured_at = time.time()
 

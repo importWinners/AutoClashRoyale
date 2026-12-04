@@ -39,6 +39,8 @@ class EnemyThreat(BaseModel):
     zone: str
     x: float = Field(ge=0, le=1)
     y: float = Field(ge=0, le=1)
+    w: float = Field(default=0.10, ge=0.02, le=0.5)
+    h: float = Field(default=0.11, ge=0.02, le=0.5)
     lane: Literal["left", "right", "center"]
     severity: Literal["high", "medium", "low"] = "medium"
 
