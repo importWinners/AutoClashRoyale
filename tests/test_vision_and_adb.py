@@ -54,6 +54,19 @@ def test_vision_engine_on_synthetic_frame(tmp_path):
     shifted_state = vision.analyze(shifted, match_active=True)
     assert shifted_state.hand[0].card == "Valkyrie"
 
+    # Horizontal + diagonal calibration offset on slot 3 still matches cleanly
+    s3l, s3t, s3r, s3b = calib["slots"][2]
+    s3x1, s3y1, s3x2, s3y2 = round(s3l * 500), round(s3t * 1000), round(s3r * 500), round(s3b * 1000)
+    frame_s3 = np.zeros((1000, 500, 3), dtype=np.uint8)
+    frame_s3[s3y1:s3y2, s3x1:s3x2] = (40, 120, 220)
+    frame_s3[s3y1:s3y2, s3x1 : s3x1 + (s3x2 - s3x1) // 3] = (180, 60, 40)
+    frame_s3[s3y1 : s3y1 + (s3y2 - s3y1) // 2, s3x1:s3x2] = (20, 210, 160)
+    vision.register_template(frame_s3, slot_index=3, card_name="Knight")
+    shifted_2d = np.roll(np.roll(frame_s3, 3, axis=1), -2, axis=0)
+    s3_state = vision.analyze(shifted_2d, match_active=True)
+    assert s3_state.hand[2].card == "Knight"
+    assert s3_state.hand[2].confidence >= 0.9
+
 def test_elixir_diagnostics_penalize_gaps_and_reset_between_matches(tmp_path):
     calib = load_calibration()
     calib["elixir"] = [0, 0, 1, 0.1]

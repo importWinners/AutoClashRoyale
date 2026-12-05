@@ -202,19 +202,27 @@ class VisionEngine:
 
     def _match_card_with_shifts(self, frame, box, bank, threshold, feature_fn=None):
         x1, y1, x2, y2 = box
-        height = frame.shape[0]
+        height, width = frame.shape[:2]
         ranked, rejection, confidence = self._match_card(frame[y1:y2, x1:x2], bank, threshold, feature_fn=feature_fn)
-        if rejection == "below_threshold":
-            slot_h = y2 - y1
-            for frac in (-0.05, 0.05, -0.08, 0.08):
-                dy = round(slot_h * frac)
-                if dy == 0 or y1 + dy < 0 or y2 + dy > height:
+        if rejection == "below_threshold" or (rejection is None and confidence < 0.88):
+            slot_w, slot_h = x2 - x1, y2 - y1
+            best_ranked, best_rej, best_conf = ranked, rejection, confidence
+            seen = {(0, 0)}
+            for y_frac in (0.0, -0.03, 0.03, -0.06, 0.06):
+                dy = round(slot_h * y_frac)
+                if y1 + dy < 0 or y2 + dy > height:
                     continue
-                alt_ranked, alt_rej, alt_conf = self._match_card(
-                    frame[y1 + dy : y2 + dy, x1:x2], bank, threshold, feature_fn=feature_fn
-                )
-                if alt_rej is None and alt_conf > confidence:
-                    return alt_ranked, alt_rej, alt_conf
+                for x_frac in (0.0, -0.03, 0.03, -0.06, 0.06):
+                    dx = round(slot_w * x_frac)
+                    if (dx, dy) in seen or x1 + dx < 0 or x2 + dx > width:
+                        continue
+                    seen.add((dx, dy))
+                    alt_ranked, alt_rej, alt_conf = self._match_card(
+                        frame[y1 + dy : y2 + dy, x1 + dx : x2 + dx], bank, threshold, feature_fn=feature_fn
+                    )
+                    if alt_rej is None and (best_rej is not None or alt_conf > best_conf):
+                        best_ranked, best_rej, best_conf = alt_ranked, alt_rej, alt_conf
+            return best_ranked, best_rej, best_conf
         return ranked, rejection, confidence
 
     def _match_card(self, crop, bank, threshold, feature_fn=None):
