@@ -29,12 +29,14 @@ CONTROL = {
     "turn auto play on": "auto_on",
     "turn autoplay on": "auto_on",
     "enable auto play": "auto_on",
+    "enable autoplay": "auto_on",
     "auto play off": "auto_off",
     "autoplay off": "auto_off",
     "auto off": "auto_off",
     "turn auto play off": "auto_off",
     "turn autoplay off": "auto_off",
     "disable auto play": "auto_off",
+    "disable autoplay": "auto_off",
     "ai move": "ai",
     "ai defend": "ai",
     "auto counter": "ai",
@@ -215,7 +217,8 @@ ROW_WORDS = {
     "age": "H",
     "edge": "H",
     "each": "H",
-    "eight": "H",
+    "etch": "H",
+    "itch": "H",
     "hotel": "H",
 }
 NUMBER_WORDS = {
@@ -230,15 +233,17 @@ NUMBER_WORDS = {
     "four": "4",
     "for": "4",
     "or": "4",
+    "fore": "4",
     "five": "5",
     "fine": "5",
     "six": "6",
     "sick": "6",
     "sax": "6",
     "fix": "6",
+    "sticks": "6",
 }
 _TRAILING_VOICE_FILLER = {"please", "now", "fast", "quickly", "bro", "here"}
-_AMBIGUOUS_ROW_TOKENS = {"the", "he", "if", "of", "off", "eight"}
+_AMBIGUOUS_ROW_TOKENS = {"the", "he", "if", "of", "off"}
 
 
 def grid_to_xy(label: str) -> tuple[float, float]:
@@ -256,6 +261,18 @@ def _extract_grid(words: list[str]) -> tuple[str, list[str]] | None:
     while len(clean_words) >= 2 and clean_words[-1] in _TRAILING_VOICE_FILLER:
         clean_words.pop()
 
+    # Fallback when US-English ASR blends "knight e <1-6>" into "ninety <1-6>".
+    if len(clean_words) == 2 and clean_words[0] == "ninety":
+        col = NUMBER_WORDS.get(clean_words[1], clean_words[1])
+        if col in {"1", "2", "3", "4", "5", "6"}:
+            return f"E{col}", ["knight"]
+
+    # Connected homophone "before" -> B4 ("<card> before" or "before <card>")
+    if clean_words[-1] == "before" and len(clean_words) >= 2:
+        return "B4", clean_words[:-1]
+    if clean_words[0] == "before" and len(clean_words) >= 2:
+        return "B4", clean_words[1:]
+
     last = NUMBER_WORDS.get(clean_words[-1], clean_words[-1])
     if len(last) == 2 and last[0].upper() in GRID_ROWS and last[1] in "123456":
         return last.upper(), clean_words[:-1]
@@ -266,7 +283,11 @@ def _extract_grid(words: list[str]) -> tuple[str, list[str]] | None:
         # Avoid consuming leading filler ("the three musketeers") when no card precedes row_tok
         if row is not None and col in {"1", "2", "3", "4", "5", "6"}:
             if row_tok not in _AMBIGUOUS_ROW_TOKENS or len(clean_words) >= 3:
-                return f"{row}{col}", clean_words[:-2]
+                rest = clean_words[:-2]
+                # Collapse spelled-out "e f" (letter F) so trailing "e" does not linger in card text
+                if row == "F" and rest and rest[-1].lower() in {"e", "ee", "he"} and len(rest) >= 2:
+                    rest = rest[:-1]
+                return f"{row}{col}", rest
 
     # Support leading grid format (e.g. "E3 Valkyrie", "deploy echo three giant")
     idx = 0
@@ -276,6 +297,10 @@ def _extract_grid(words: list[str]) -> tuple[str, list[str]] | None:
     first = NUMBER_WORDS.get(trimmed[0], trimmed[0]) if trimmed else ""
     if len(trimmed) >= 2 and len(first) == 2 and first[0].upper() in GRID_ROWS and first[1] in "123456":
         return first.upper(), trimmed[1:]
+    if len(trimmed) >= 4 and trimmed[0].lower() in {"e", "ee", "he"} and trimmed[1].lower() == "f":
+        col = NUMBER_WORDS.get(trimmed[2], trimmed[2])
+        if col in {"1", "2", "3", "4", "5", "6"}:
+            return f"F{col}", trimmed[3:]
     if len(trimmed) >= 3:
         row_tok = trimmed[0].lower()
         row = ROW_WORDS.get(row_tok)

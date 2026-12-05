@@ -42,14 +42,19 @@ class Release:
     requested_at: float
 
 
+@dataclass
+class UtteranceEnd:
+    requested_at: float
+
+
 class AdaptiveNoiseGate:
     """Tracks ambient room noise floor and gates distant chatter/hum so only nearby speech passes."""
 
-    def __init__(self, min_rms: float = 180.0, snr_multiplier: float = 1.85, hangover_chunks: int = 8):
+    def __init__(self, min_rms: float = 135.0, snr_multiplier: float = 1.65, hangover_chunks: int = 9):
         self.min_rms = min_rms
         self.snr_multiplier = snr_multiplier
         self.hangover_chunks = hangover_chunks
-        self.noise_floor = min_rms
+        self.noise_floor = 95.0
         self._hangover = 0
 
     def allow(self, pcm_bytes: bytes) -> bool:
@@ -61,7 +66,7 @@ class AdaptiveNoiseGate:
         if rms >= threshold:
             self._hangover = self.hangover_chunks
             return True
-        self.noise_floor = max(60.0, min(450.0, self.noise_floor * 0.94 + rms * 0.06))
+        self.noise_floor = max(50.0, min(260.0, self.noise_floor * 0.94 + rms * 0.06))
         if self._hangover > 0:
             self._hangover -= 1
             return True
@@ -110,7 +115,7 @@ class MicrophoneSpeech:
         self._gate = threading.Lock()
         self._ptt = False
         self._active = False
-        self._audio: queue.Queue[bytes | Release | None] = queue.Queue()
+        self._audio: queue.Queue[bytes | Release | UtteranceEnd | None] = queue.Queue()
 
     @property
     def listening(self) -> bool:
@@ -143,7 +148,7 @@ class MicrophoneSpeech:
         gate = self.noise_gate
         gate_was_open = False
         trailing_silence = 0
-        pre_roll: deque[bytes] = deque(maxlen=6)
+        pre_roll: deque[bytes] = deque(maxlen=8)
 
         def callback(indata, frames, timing, status):
             nonlocal last_level, gate_was_open, trailing_silence
@@ -174,7 +179,9 @@ class MicrophoneSpeech:
                             gate_was_open = False
                             if trailing_silence > 0:
                                 trailing_silence -= 1
-                            self._audio.put_nowait(b"\x00" * max(2, round(len(raw) * 16000 / sample_rate)))
+                                self._audio.put_nowait(b"\x00" * max(2, round(len(raw) * 16000 / sample_rate)))
+                                if trailing_silence == 0:
+                                    self._audio.put_nowait(UtteranceEnd(monotonic()))
                         pre_roll.append(raw)
                 else:
                     self._audio.put_nowait(raw if sample_rate == 16000 else _resample_16k(denoise_pcm(raw), sample_rate))
@@ -239,18 +246,28 @@ def build_domain_grammar() -> str:
         CARDS,
         CONTROL,
         FILLER,
-        NUMBER_WORDS,
         POINTER_ZONES,
         RELATIVE_OFFSETS,
-        ROW_WORDS,
         ZONES,
         normalize,
     )
 
+    row_tokens = (
+        "a", "ay", "eh", "alpha",
+        "b", "be", "bee", "bravo",
+        "c", "see", "charlie",
+        "d", "dee", "the", "delta",
+        "e", "ee", "echo",
+        "f", "if", "of", "foxtrot",
+        "g", "gee", "ji", "golf",
+        "h", "age", "each", "etch", "itch", "hotel",
+    )
+    num_tokens = ("one", "won", "two", "to", "too", "three", "tree", "free", "four", "for", "or", "five", "six")
+
     phrases: set[str] = {
         "[unk]", "then", "and", "here", "there", *FILLER,
-        *(w for w in ROW_WORDS if w not in {"aitch", "ef"}),
-        *NUMBER_WORDS.keys(),
+        *row_tokens,
+        *num_tokens,
     }
     for name, details in CARDS.items():
         _add_normalized(phrases, [name, *details.get("aliases", [])], normalize)
@@ -258,22 +275,14 @@ def build_domain_grammar() -> str:
     _add_normalized(phrases, CONTROL, normalize)
     _add_normalized(phrases, load_macros(), normalize)
 
-    num_tokens = ("one", "won", "two", "to", "too", "three", "tree", "free", "four", "for", "or", "five", "fine", "six", "sick", "sax", "fix")
-    row_tokens = (
-        *"abcdefgh",
-        "ay", "eh", "hey", "alpha", "be", "bee", "bravo", "see", "sea", "charlie",
-        "dee", "the", "they", "delta", "ee", "he", "echo", "if", "of", "off", "foxtrot",
-        "gee", "ji", "golf", "age", "edge", "each", "eight", "hotel",
-    )
-    phrases.update(num_tokens)
-    phrases.update(row_tokens)
     phrases.update({
         "mini", "valk", "musket", "musk", "at", "on", "to",
         "next", "nest", "necks", "clear", "arm", "queue",
-        "auto", "play", "off", "turn", "enable", "disable",
-        "john", "joint", "millions", "meanings", "ninety",
+        "auto", "autoplay", "play", "off", "turn", "enable", "disable",
         "picker", "arch", "archer", "fire", "ball",
     })
+    # Drop OOV slang tokens not present in the US acoustic model vocabulary.
+    phrases.difference_update({"larrys", "peka", "mini peka", "skarmy", "skellies", "eight", "ninety"})
     phrases.update(f"{row} {num}" for row in row_tokens for num in num_tokens)
     return json.dumps(sorted(phrases))
 
@@ -386,9 +395,10 @@ class VoskSpeech(MicrophoneSpeech):
             "c", "see", "sea", "charlie",
             "d", "dee", "the", "they", "delta",
             "e", "ee", "he", "echo",
-            "f", "if", "of", "off", "foxtrot",
+            "f", "ef", "if", "of", "off", "foxtrot",
             "g", "gee", "ji", "golf",
-            "h", "age", "edge", "each", "hotel",
+            "h", "age", "edge", "each", "etch", "itch", "hotel",
+            "auto", "autoplay",
         }
 
         def _is_complete_command(candidate: str) -> bool:
@@ -397,7 +407,7 @@ class VoskSpeech(MicrophoneSpeech):
             norm = normalize(candidate)
             if norm in CONTROL:
                 return True
-            if norm in {"auto", "auto play", "turn auto", "turn auto play"}:
+            if norm in {"auto", "autoplay", "auto play", "turn auto", "turn autoplay", "turn auto play"}:
                 return False
             words = norm.split()
             if not words or words[-1] in _CONTINUATION_TAIL:
@@ -412,6 +422,18 @@ class VoskSpeech(MicrophoneSpeech):
         def recognize(item):
             nonlocal previous, stable_count
             started = monotonic()
+            if isinstance(item, UtteranceEnd):
+                if previous:
+                    result = json.loads(recognizer.FinalResult())
+                    text, confidence = _vosk_result(result)
+                    if text:
+                        if _is_complete_command(text):
+                            confidence = max(confidence or 0.78, 0.78)
+                        emit(text, True, confidence, item.requested_at)
+                recognizer.Reset()
+                previous = ""
+                stable_count = 0
+                return
             if isinstance(item, Release):
                 result = json.loads(recognizer.FinalResult())
                 buffered_words.extend(result.get("result", []))

@@ -207,3 +207,62 @@ def test_continuous_noise_gate_flushes_trailing_silence_and_ptt_starts_active(mo
         await asyncio.to_thread(speech.thread.join, 1)
 
     asyncio.run(exercise())
+
+
+def test_domain_grammar_excludes_hijack_tokens_and_flushes_stale_partials():
+    import json
+    from backend.voice.speech import UtteranceEnd, VoskSpeech, build_domain_grammar
+
+    grammar = set(json.loads(build_domain_grammar()))
+    assert "ninety" not in grammar
+    assert "eight" not in grammar
+    assert "larrys" not in grammar
+
+    events = []
+    resets = 0
+    partial_stage = 0
+
+    class FakeRec:
+        def SetWords(self, _):
+            pass
+
+        def Reset(self):
+            nonlocal resets, partial_stage
+            resets += 1
+            partial_stage = resets
+
+        def AcceptWaveform(self, data):
+            return False
+
+        def PartialResult(self):
+            return '{"partial": "the one"}' if partial_stage <= 1 else '{"partial": "auto play"}'
+
+        def FinalResult(self):
+            if partial_stage <= 1:
+                return '{"text": "the one", "result": [{"word": "the", "conf": 0.9}, {"word": "one", "conf": 0.9}]}'
+            return '{"text": "auto play on", "result": [{"word": "auto", "conf": 0.9}, {"word": "play", "conf": 0.9}, {"word": "on", "conf": 0.9}]}'
+
+    import sys
+    from types import SimpleNamespace
+    import backend.voice.speech as speech_mod
+
+    orig_vosk = sys.modules.get("vosk")
+    sys.modules["vosk"] = SimpleNamespace(KaldiRecognizer=lambda *_: FakeRec())
+    try:
+        sp = VoskSpeech()
+        sp._cached_model = object()
+        sp._cached_model_path = None
+        orig_get = sp._get_model
+        sp._get_model = lambda *_: object()
+        rec = sp._recognizer(None, 16000, lambda *args: events.append(args))
+        rec(b"\x00\x00" * 160)
+        rec(UtteranceEnd(0.0))
+        assert resets == 2  # initial Reset + UtteranceEnd Reset clearing "the one"
+        assert events[-1][0] == "the one"
+        assert events[-1][1] is True
+    finally:
+        if orig_vosk is not None:
+            sys.modules["vosk"] = orig_vosk
+        else:
+            sys.modules.pop("vosk", None)
+        _ = speech_mod, orig_get

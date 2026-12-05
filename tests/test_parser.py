@@ -135,3 +135,22 @@ def test_hand_aware_phonetic_matching_and_next_command():
     assert (nxt.action, nxt.card, nxt.position.zone) == ("next", "Fireball", "B5")
     nxt_phon = parse("nest mini e3", hand_cards=hand)[0]
     assert (nxt_phon.action, nxt_phon.card, nxt_phon.position.zone) == ("next", "Mini P.E.K.K.A", "E3")
+
+
+def test_all_48_grid_positions_and_asr_homophone_fixes():
+    from backend.voice.parser import ROW_WORDS
+
+    assert "eight" not in ROW_WORDS
+    for row in "ABCDEFGH":
+        for col in "123456":
+            cmd = parse(f"archers {row.lower()} {col}")[0]
+            assert cmd.position.zone == f"{row}{col}"
+
+    f4 = parse("archers e f four")[0]
+    assert (f4.card, f4.position.zone) == ("Archers", "F4")
+    b4 = parse("knight before")[0]
+    assert (b4.card, b4.position.zone) == ("Knight", "B4")
+    e4 = parse("ninety four")[0]
+    assert (e4.card, e4.position.zone) == ("Knight", "E4")
+    h2 = parse("archers itch two")[0]
+    assert (h2.card, h2.position.zone) == ("Archers", "H2")
