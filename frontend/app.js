@@ -313,10 +313,16 @@ window.addEventListener("keydown", async event => {
     if (spacePttActive) return;
     spacePttActive = true;
     byId("ptt").classList.add("ptt-active");
+    setLifecycle("heard", "Listening (PTT)…", "");
     try {
-      if (!latestData?.listening) await post("listening/start", {device: byId("mic").value || null, mode: "ptt"});
+      if (!latestData?.listening) {
+        await post("listening/start", {device: byId("mic").value || null, mode: "ptt", active: true});
+        if (!spacePttActive) {
+          post("listening/push-to-talk", {active: false}).catch(() => {});
+        }
+        return;
+      }
       await post("listening/push-to-talk", {active: true});
-      setLifecycle("heard", "Listening (PTT)…", "");
     } catch (error) {
       if (!String(error.message || "").includes("PTT mode")) byId("error").textContent = error.message;
     }

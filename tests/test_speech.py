@@ -129,3 +129,81 @@ def test_resample_16k_converts_hardware_44100_pcm():
     out = _resample_16k(sine, 44100)
     assert len(out) == 3200  # 0.1s * 16000 samples * 2 bytes
     assert _resample_16k(out, 16000) == out
+
+
+def test_continuous_noise_gate_flushes_trailing_silence_and_ptt_starts_active(monkeypatch):
+    import asyncio
+    import struct
+    import sys
+    import threading
+    from types import SimpleNamespace
+
+    callbacks = {}
+    started = threading.Event()
+    chunks = []
+
+    class Stream:
+        def __init__(self, **opts):
+            callbacks.update(opts)
+
+        def __enter__(self):
+            started.set()
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+    class FakeRec:
+        def SetWords(self, _):
+            pass
+
+        def Reset(self):
+            pass
+
+        def AcceptWaveform(self, data):
+            chunks.append(data)
+            return False
+
+        def PartialResult(self):
+            return '{"partial": ""}'
+
+        def FinalResult(self):
+            return '{"text": "knight e three", "result": [{"word": "knight", "conf": 0.9}, {"word": "e", "conf": 0.9}, {"word": "three", "conf": 0.9}]}'
+
+    monkeypatch.setitem(sys.modules, "sounddevice", SimpleNamespace(
+        query_devices=lambda *_: {"default_samplerate": 16000}, RawInputStream=Stream,
+    ))
+    monkeypatch.setitem(sys.modules, "vosk", SimpleNamespace(KaldiRecognizer=lambda *_: FakeRec()))
+    monkeypatch.setattr(VoskSpeech, "_get_model", lambda *_: object())
+
+    async def exercise():
+        speech = VoskSpeech()
+        events = asyncio.Queue()
+        # Continuous noise-gate must flush trailing silence chunks after speech ends
+        speech.listen(None, None, lambda *ev: events.put_nowait(ev), pytest.fail, mode="continuous")
+        assert await asyncio.to_thread(started.wait, 1)
+        cb = callbacks["callback"]
+        loud = struct.pack("<160h", *([1500, -1500] * 80))
+        quiet = struct.pack("<160h", *([0] * 160))
+        cb(loud, 0, None, None)
+        speech.noise_gate._hangover = 0
+        cb(quiet, 0, None, None)
+        cb(quiet, 0, None, None)
+        await asyncio.sleep(0.05)
+        speech.stop()
+        await asyncio.to_thread(speech.thread.join, 1)
+        assert len(chunks) >= 3
+
+        # Atomic PTT start with active=True immediately captures without a second RPC
+        started.clear()
+        chunks.clear()
+        speech.listen(None, None, lambda *ev: events.put_nowait(ev), pytest.fail, mode="ptt", active=True)
+        assert await asyncio.to_thread(started.wait, 1)
+        callbacks["callback"](b"hi", 0, None, None)
+        speech.set_push_to_talk(False)
+        ev = await asyncio.wait_for(events.get(), 1)
+        assert ev[:3] == ("knight e three", True, True)
+        speech.stop()
+        await asyncio.to_thread(speech.thread.join, 1)
+
+    asyncio.run(exercise())

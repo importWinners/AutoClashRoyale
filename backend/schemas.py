@@ -59,6 +59,7 @@ class Microphone(StrictSchema):
 
     device: str | int | None = None
     mode: Literal["continuous", "ptt"] = "continuous"
+    active: bool = False
 
     @field_validator("device")
     @classmethod

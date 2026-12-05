@@ -45,7 +45,7 @@ class Release:
 class AdaptiveNoiseGate:
     """Tracks ambient room noise floor and gates background chatter/hum."""
 
-    def __init__(self, min_rms: float = 30.0, snr_multiplier: float = 1.25, hangover_chunks: int = 15):
+    def __init__(self, min_rms: float = 25.0, snr_multiplier: float = 1.22, hangover_chunks: int = 15):
         self.min_rms = min_rms
         self.snr_multiplier = snr_multiplier
         self.hangover_chunks = hangover_chunks
@@ -61,7 +61,7 @@ class AdaptiveNoiseGate:
         if rms >= threshold:
             self._hangover = self.hangover_chunks
             return True
-        self.noise_floor = max(25.0, min(260.0, self.noise_floor * 0.94 + rms * 0.06))
+        self.noise_floor = max(20.0, min(140.0, self.noise_floor * 0.94 + rms * 0.06))
         if self._hangover > 0:
             self._hangover -= 1
             return True
@@ -99,7 +99,7 @@ class MicrophoneSpeech:
 
     def __init__(self, min_confidence: float | None = None):
         self.min_confidence = (
-            float(os.getenv("VOICE_MIN_CONFIDENCE", "0.28"))
+            float(os.getenv("VOICE_MIN_CONFIDENCE", "0.25"))
             if min_confidence is None else min_confidence
         )
         self.noise_gate_enabled = os.getenv("VOICE_NOISE_GATE", "1") == "1"
@@ -124,7 +124,7 @@ class MicrophoneSpeech:
                 self._audio.put_nowait(Release(monotonic()))
             self._active = active
 
-    def listen(self, model_path, device, on_event, on_error, *, mode="continuous") -> None:
+    def listen(self, model_path, device, on_event, on_error, *, mode="continuous", active=False) -> None:
         if self.thread and self.thread.is_alive():
             raise ValueError("Microphone worker is already running or stopping.")
         import sounddevice as sd
@@ -136,16 +136,17 @@ class MicrophoneSpeech:
         loop = asyncio.get_running_loop()
         self._audio = queue.Queue()
         self._ptt = mode == "ptt"
-        self._active = False
+        self._active = bool(self._ptt and active)
         self.shutdown.clear()
         on_level = getattr(self, "on_level", None)
         last_level = 0.0
         gate = self.noise_gate
         gate_was_open = False
+        trailing_silence = 0
         pre_roll: deque[bytes] = deque(maxlen=6)
 
         def callback(indata, frames, timing, status):
-            nonlocal last_level, gate_was_open
+            nonlocal last_level, gate_was_open, trailing_silence
             with self._gate:
                 if self.shutdown.is_set() or (self._ptt and not self._active):
                     return
@@ -166,10 +167,13 @@ class MicrophoneSpeech:
                             while pre_roll:
                                 self._audio.put_nowait(_resample_16k(denoise_pcm(pre_roll.popleft()), sample_rate))
                         gate_was_open = True
+                        trailing_silence = 8
                         self._audio.put_nowait(_resample_16k(denoise_pcm(raw), sample_rate))
                     else:
-                        if gate_was_open:
+                        if gate_was_open or trailing_silence > 0:
                             gate_was_open = False
+                            if trailing_silence > 0:
+                                trailing_silence -= 1
                             self._audio.put_nowait(b"\x00" * max(2, round(len(raw) * 16000 / sample_rate)))
                         pre_roll.append(raw)
                 else:
@@ -200,6 +204,10 @@ class MicrophoneSpeech:
             except Exception as error:
                 loop.call_soon_threadsafe(on_error, str(error))
             finally:
+                with suppress(Exception):
+                    release_rec = getattr(recognize, "cleanup", None)
+                    if callable(release_rec):
+                        release_rec()
                 if on_level is not None:
                     loop.call_soon_threadsafe(on_level, 0)
 
@@ -292,6 +300,9 @@ class VoskSpeech(MicrophoneSpeech):
         )
         self._cached_model = None
         self._cached_model_path: str | None = None
+        self._cached_rec = None
+        self._cached_rec_key = None
+        self._model_lock = threading.Lock()
 
     def _get_model(self, model_path: str | None = None):
         resolved = find_vosk_model(model_path)
@@ -299,18 +310,38 @@ class VoskSpeech(MicrophoneSpeech):
             raise ValueError(
                 "No Vosk model found. Set VOSK_MODEL or run: python scripts/download_vosk_model.py"
             )
-        if self._cached_model is None or self._cached_model_path != resolved:
-            import vosk
+        with self._model_lock:
+            if self._cached_model is None or self._cached_model_path != resolved:
+                import vosk
 
-            vosk.SetLogLevel(-1)
-            self._cached_model = vosk.Model(resolved)
-            self._cached_model_path = resolved
-        return self._cached_model
+                vosk.SetLogLevel(-1)
+                self._cached_model = vosk.Model(resolved)
+                self._cached_model_path = resolved
+                self._cached_rec = None
+                self._cached_rec_key = None
+            return self._cached_model
 
     def _make_recognizer(self, vosk_mod, model, sample_rate: int):
         if self.use_grammar:
             return vosk_mod.KaldiRecognizer(model, sample_rate, build_domain_grammar())
         return vosk_mod.KaldiRecognizer(model, sample_rate)
+
+    def warmup(self, model_path: str | None = None) -> bool:
+        """Pre-load the acoustic model and domain grammar FST for zero-latency PTT."""
+        try:
+            model = self._get_model(model_path)
+            import vosk
+
+            key = (id(model), 16000, self.use_grammar, id(vosk))
+            with self._model_lock:
+                if self._cached_rec is None or self._cached_rec_key != key:
+                    rec = self._make_recognizer(vosk, model, 16000)
+                    rec.SetWords(True)
+                    self._cached_rec = rec
+                    self._cached_rec_key = key
+            return True
+        except (ValueError, ImportError, OSError, RuntimeError):
+            return False
 
     def transcribe(
         self, audio: bytes, sample_rate: int = 16000, model_path: str | None = None
@@ -328,8 +359,17 @@ class VoskSpeech(MicrophoneSpeech):
         model = self._get_model(model_path)
         import vosk
 
-        recognizer = self._make_recognizer(vosk, model, sample_rate)
+        key = (id(model), sample_rate, self.use_grammar, id(vosk))
+        with self._model_lock:
+            if self._cached_rec is not None and self._cached_rec_key == key:
+                recognizer = self._cached_rec
+                self._cached_rec = None
+                self._cached_rec_key = None
+            else:
+                recognizer = self._make_recognizer(vosk, model, sample_rate)
         recognizer.SetWords(True)
+        with suppress(Exception):
+            recognizer.Reset()
         buffered_words = []
         buffered_text = []
         previous = ""
@@ -419,6 +459,15 @@ class VoskSpeech(MicrophoneSpeech):
             emit(text, False, None, started)
             previous = text
 
+        def cleanup():
+            with suppress(Exception):
+                recognizer.Reset()
+            with self._model_lock:
+                if self._cached_rec is None:
+                    self._cached_rec = recognizer
+                    self._cached_rec_key = key
+
+        recognize.cleanup = cleanup
         return recognize
 
 
@@ -462,12 +511,12 @@ class FasterWhisperSpeech(MicrophoneSpeech):
     def transcribe(self, audio: bytes, sample_rate: int = 16000) -> tuple[str, float | None]:
         return self._decode(audio, sample_rate, None)
 
-    def listen(self, model_path, device, on_event, on_error, *, mode="continuous") -> None:
+    def listen(self, model_path, device, on_event, on_error, *, mode="continuous", active=False) -> None:
         try:
             import faster_whisper
         except ImportError as error:
             raise ValueError("Install the optional faster-whisper package to use this backend.") from error
-        super().listen(model_path, device, on_event, on_error, mode=mode)
+        super().listen(model_path, device, on_event, on_error, mode=mode, active=active)
 
     def _recognizer(self, model_path, sample_rate, emit):
         import numpy as np

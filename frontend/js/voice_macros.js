@@ -46,12 +46,16 @@ pttBtn.onpointerdown = async event => {
   event.preventDefault();
   pttHeld = true;
   pttBtn.classList.add("ptt-active");
+  setLifecycle("heard", "Listening (PTT)…", "");
   try {
     if (!latestData?.listening) {
-      await post("listening/start", {device: byId("mic").value || null, mode: "ptt"});
+      await post("listening/start", {device: byId("mic").value || null, mode: "ptt", active: true});
+      if (!pttHeld) {
+        post("listening/push-to-talk", {active: false}).catch(() => {});
+      }
+      return;
     }
     await post("listening/push-to-talk", {active: true});
-    setLifecycle("heard", "Listening (PTT)…", "");
   } catch (e) {
     if (!String(e.message || "").includes("PTT mode")) byId("error").textContent = e.message;
   }

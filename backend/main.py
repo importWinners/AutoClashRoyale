@@ -148,10 +148,17 @@ async def lifespan(app: FastAPI):
         app.state.vision = None
 
     _restore_preferred_phone(app, engine)
+    warmup_task = None
+    if hasattr(voice, "warmup") and (os.getenv(app.state.voice_model_env) or _find_vosk_model()):
+        model_arg = os.getenv(app.state.voice_model_env) or _find_vosk_model()
+        warmup_task = asyncio.create_task(asyncio.to_thread(voice.warmup, model_arg))
     try:
         yield
     finally:
         app.state.shutting_down = True
+        if warmup_task and not warmup_task.done():
+            warmup_task.cancel()
+            await asyncio.gather(warmup_task, return_exceptions=True)
         voice.stop()
         announcer.close()
         async with engine.preview_condition:
@@ -520,6 +527,8 @@ async def start_listening(body: Microphone) -> dict:
             lambda message: engine.emit("voice_error", message=message),
             mode=body.mode,
         )
+        if body.active and body.mode == "ptt":
+            voice.set_push_to_talk(True)
     except (OSError, RuntimeError, ValueError, ImportError) as error:
         _LOGGER.warning("Speech engine startup failed: %s", error)
         raise HTTPException(503, "Speech recognition engine could not start.") from error
