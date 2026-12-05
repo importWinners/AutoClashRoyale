@@ -147,7 +147,7 @@ class Engine:
         return [card.card for card in st.hand if card.card]
 
     def _arm_next_command(self, cmd: Command, st: GameState) -> None:
-        """Save a Next-card deployment marker and immediately promote if already in hand."""
+        """Save a Next-card deployment marker and immediately promote once card and elixir are ready."""
         allowed, reason = is_position_allowed(cmd.card, cmd.position.x, cmd.position.y, st)
         if not allowed:
             raise ValueError(reason)
@@ -160,18 +160,22 @@ class Engine:
             x=cmd.position.x,
             y=cmd.position.y,
         )
-        self.maybe_promote_next(st)
+        promoted = self.maybe_promote_next(st)
+        if not promoted and st.simulated and self.wait_for_elixir and (self.worker is None or self.worker.done()):
+            self.worker = asyncio.create_task(self.run())
 
     def maybe_promote_next(self, state: GameState | None = None) -> bool:
-        """Promote armed Next command to head of pending queue once its card enters hand."""
+        """Promote armed Next command to head of pending queue once in hand with enough elixir."""
         armed = self.next_command
         if armed is None or self.stopped:
             return False
         st = state or self.game.state()
-        if not st.connected or not st.match_active:
+        if not st.connected or not st.match_active or time() - st.timestamp > 2:
             return False
-        slot_card = next((item for item in st.hand if item.card == armed.card and item.confidence >= 0.78), None)
+        slot_card = next((item for item in st.hand if item.card == armed.card and item.confidence >= 0.85), None)
         if slot_card is None or slot_card.cost is None:
+            return False
+        if st.elixir_confidence < 0.8 or st.elixir < slot_card.cost:
             return False
         allowed, _ = is_position_allowed(armed.card, armed.position.x, armed.position.y, st)
         if not allowed:
@@ -293,6 +297,9 @@ class Engine:
             return []
         if not self.auto_counter or self.stopped or self.pending or self.current is not None:
             return []
+        # Reserve elixir when the armed Next card is already in hand waiting to deploy.
+        if self.next_command is not None and any(item.card == self.next_command.card for item in st.hand):
+            return []
         now = monotonic()
         if now - self._last_auto_at < 2.8:
             return []
@@ -380,6 +387,16 @@ class Engine:
         while (self.pending or self.next_command) and not self.stopped:
             if not self.pending and self.next_command is not None:
                 if not self.maybe_promote_next():
+                    st = self.game.state()
+                    if (
+                        st.simulated
+                        and st.connected
+                        and st.match_active
+                        and self.wait_for_elixir
+                        and any(item.card == self.next_command.card for item in st.hand)
+                    ):
+                        await asyncio.sleep(0.15)
+                        continue
                     break
             command, start = self.pending.popleft()
             self.current = command

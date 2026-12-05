@@ -389,6 +389,7 @@ async def simulation(config: Simulation) -> dict:
     if config.enemy_right_destroyed is not None:
         game.enemy_right_destroyed = config.enemy_right_destroyed
     game.last_update = time.monotonic()
+    app.state.engine.maybe_promote_next()
     return snapshot()
 
 

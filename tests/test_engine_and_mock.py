@@ -178,6 +178,43 @@ def test_mock_sequential_execution_and_rotation():
     asyncio.run(scenario())
 
 
+def test_next_command_waits_for_elixir_and_confidence_then_autodeploys():
+    async def scenario():
+        deck = ["Knight", "Archers", "Minions", "Giant", "Fireball", "Arrows", "Musketeer", "Mini P.E.K.K.A"]
+        # Giant costs 5; start at 2 elixir with 0.05s/elixir regen so it auto-deploys once >= 5
+        game = MockGame(deck=deck, elixir=2.0, delay=0.01, regen_seconds=0.05)
+        engine = Engine(game, wait_for_elixir=True, wait_timeout_s=0.1)
+        engine.auto_counter = True
+
+        # Low-confidence entrance or <5 elixir must keep next_command armed without dropping
+        low_conf_state = game.state().model_copy(
+            update={
+                "elixir": 6.0,
+                "hand": [
+                    *game.state().hand[:3],
+                    game.state().hand[3].model_copy(update={"confidence": 0.80}),
+                ],
+            }
+        )
+        armed = engine.submit("play next Giant E1")
+        assert armed[0].action == "next"
+        assert engine.next_command is not None
+        assert engine.maybe_promote_next(low_conf_state) is False
+        assert engine.next_command is not None
+
+        # Auto-counter must hold elixir while Giant is waiting in hand
+        assert engine.maybe_auto_counter(game.state()) == []
+
+        while engine.worker and not engine.worker.done():
+            await engine.worker
+        assert engine.next_command is None
+        assert engine.history[0]["card"] == "Giant"
+        assert engine.history[0]["position"]["zone"] == "E1"
+        assert engine.history[0]["status"] == "simulated"
+
+    asyncio.run(scenario())
+
+
 def test_waiting_queue_and_emergency_stop():
     async def scenario():
         game = MockGame(elixir=2, delay=0.01, regen_seconds=0.1)

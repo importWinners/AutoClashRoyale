@@ -346,7 +346,8 @@ _NEXT_PREFIXES = ("next", "nest", "necks")
 def _strip_next_prefix(words: list[str]) -> tuple[bool, list[str]]:
     if not words:
         return False, words
-    if len(words) >= 2 and words[0] in {"arm", "queue", "prepare", "mark", "save"} and words[1] in _NEXT_PREFIXES:
+    lead_prefixes = {"arm", "queue", "prepare", "mark", "save", *FILLER}
+    if len(words) >= 2 and words[0] in lead_prefixes and words[1] in _NEXT_PREFIXES:
         return True, words[2:]
     if words[0] in _NEXT_PREFIXES:
         return True, words[1:]
