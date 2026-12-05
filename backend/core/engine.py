@@ -99,7 +99,13 @@ class Engine:
         self.wait_deadline: float | None = None
         self.stopped = False
         self.auto_counter = False
+        self.leak_shield = True
         self._last_auto_at = 0.0
+        self._full_elixir_since: float | None = None
+        self._last_leak_shield_at = 0.0
+        self._threat_prev: tuple[float, float, float] | None = None
+        self._threat_velocity: tuple[float, float] = (0.0, 0.0)
+        self._command_tags: dict[str, str] = {}
         self.stop_listening = lambda: None
         self.announce = lambda message: None
         self.previous_position: Position | None = None
@@ -234,12 +240,15 @@ class Engine:
         start = monotonic()
         st = self.game.state()
         active_pointer = pointer or self.pointer_position
-        commands = parse(
-            text,
-            self.previous_position,
-            active_pointer,
-            hand_cards=self._active_hand_cards(st),
-        )
+        try:
+            commands = parse(
+                text,
+                self.previous_position,
+                active_pointer if pointer is not None else None,
+                hand_cards=self._active_hand_cards(st),
+            )
+        except ValueError as err:
+            commands = self._try_auto_aim_or_pointer(text, st, active_pointer, err)
         parse_ms = (monotonic() - start) * 1000
         self.parse_latencies.append(parse_ms)
 
@@ -291,11 +300,115 @@ class Engine:
             pointer=pointer,
         )
 
+    def _try_auto_aim_or_pointer(
+        self,
+        text: str,
+        st: GameState,
+        active_pointer: Position | None,
+        original_error: ValueError,
+    ) -> list[Command]:
+        """Resolve bare card names via live enemy Auto-Aim first, then active mouse pointer."""
+        from uuid import uuid4
+        from backend.core.tactics import auto_aim_position
+        from backend.voice.parser import FILLER, _strip_next_prefix, match_card, normalize
+
+        hand = self._active_hand_cards(st)
+        words = normalize(text).split()
+        is_next, active_words = _strip_next_prefix(words)
+        cleaned = " ".join(w for w in active_words if w not in FILLER).strip()
+        if cleaned:
+            target_hand = None if is_next else hand
+            try:
+                card, confidence = match_card(cleaned, hand_cards=target_hand)
+            except ValueError:
+                card = None
+                confidence = 0.0
+            if card is not None and st.enemy_threats:
+                aim = auto_aim_position(card, st, self._threat_velocity)
+                if aim is not None:
+                    pos, reason = aim
+                    self.emit("auto_aim", card=card, zone=pos.zone, reason=reason)
+                    aim_cmd = Command(
+                        command_id=str(uuid4()),
+                        action="next" if is_next else "deploy",
+                        card=card,
+                        position=pos,
+                        confidence=confidence,
+                        original_text=text.strip(),
+                    )
+                    self._command_tags[aim_cmd.command_id] = "Auto-Aim"
+                    return [aim_cmd]
+        if active_pointer is not None:
+            return parse(text, self.previous_position, active_pointer, hand_cards=hand)
+        raise original_error
+
+    def _update_threat_motion(self, st: GameState) -> None:
+        threats = list(st.enemy_threats or [])
+        if not threats:
+            self._threat_prev = None
+            self._threat_velocity = (0.0, 0.0)
+            return
+        t = threats[0]
+        now = monotonic()
+        if self._threat_prev is not None:
+            px, py, pt = self._threat_prev
+            dt = now - pt
+            if 0.05 <= dt <= 1.2:
+                vx = max(-0.25, min(0.25, (t.x - px) / dt))
+                vy = max(-0.25, min(0.25, (t.y - py) / dt))
+                self._threat_velocity = (0.5 * self._threat_velocity[0] + 0.5 * vx, 0.5 * self._threat_velocity[1] + 0.5 * vy)
+            elif dt > 1.2:
+                self._threat_velocity = (0.0, 0.0)
+        self._threat_prev = (t.x, t.y, now)
+
+    def maybe_leak_shield(self, state: GameState | None = None) -> list[Command]:
+        """Auto-cycle a safe backline card at H2/H5 if elixir sits full at 10 for >=1.5s while idle."""
+        from backend.core.tactics import recommend_leak_shield_move
+
+        st = state or self.game.state()
+        now = monotonic()
+        if (
+            not self.leak_shield
+            or self.stopped
+            or self.pending
+            or self.current is not None
+            or self.next_command is not None
+            or not st.connected
+            or not st.match_active
+            or st.elixir_confidence < 0.8
+            or st.elixir < 9.9
+            or (now - self._last_voice_at) < 1.5
+        ):
+            self._full_elixir_since = None
+            return []
+        if self._full_elixir_since is None:
+            self._full_elixir_since = now
+            return []
+        if (now - self._full_elixir_since) < 1.5 or (now - self._last_leak_shield_at) < 3.5:
+            return []
+        rec = recommend_leak_shield_move(st)
+        if rec is None:
+            return []
+        pointer = Position(zone=rec["zone"], x=rec["x"], y=rec["y"])
+        try:
+            cmds = self.submit(f"{rec['card']} {rec['zone']}", pointer=pointer)
+            if cmds:
+                self._last_leak_shield_at = now
+                self._full_elixir_since = None
+                self._command_tags[cmds[0].command_id] = "Leak Shield"
+                self.emit("leak_shield", card=rec["card"], zone=rec["zone"], reason=rec["reason"])
+                self.announce(f"Leak Shield {rec['card']}")
+            return cmds
+        except ValueError:
+            return []
+
     def maybe_auto_counter(self, state: GameState | None = None) -> list[Command]:
         st = state or self.game.state()
+        self._update_threat_motion(st)
         if self.maybe_promote_next(st):
             return []
         if not self.auto_counter or self.stopped or self.pending or self.current is not None:
+            self.maybe_leak_shield(st)
             return []
         # Reserve elixir when the armed Next card is already in hand waiting to deploy.
         if self.next_command is not None and any(item.card == self.next_command.card for item in st.hand):
@@ -311,6 +424,7 @@ class Engine:
                 self._last_auto_at = now
             return cmds
         except ValueError:
+            self.maybe_leak_shield(st)
             return []
 
     def record(
@@ -331,11 +445,15 @@ class Engine:
             execution_latency_ms=execution,
             total_latency_ms=(monotonic() - start) * 1000,
         )
-        self.history.appendleft({
+        tag = self._command_tags.pop(command.command_id, None)
+        entry = {
             **result.model_dump(),
             "position": command.position.model_dump(),
             "completed_at": time(),
-        })
+        }
+        if tag:
+            entry["tag"] = tag
+        self.history.appendleft(entry)
         self.emit("result", result=result.model_dump())
 
     async def _await_valid_slot(self, command: Command) -> int | None:

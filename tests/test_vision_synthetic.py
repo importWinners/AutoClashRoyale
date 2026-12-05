@@ -379,6 +379,10 @@ def test_enemy_tower_collapse_detection_with_hysteresis(calibrated_vision):
     left_fallen_frame = base.copy()
     paint_tower(left_fallen_frame, left=True, intact=False)
     paint_tower(left_fallen_frame, left=False, intact=True)
+    # Paint gray/brown rubble slab inside fallen left tower to ensure rubble never blocks collapse detection
+    lx = round((al + 0.20 * (ar - al)) * w)
+    ly = round((at + 0.16 * (ab - at)) * h)
+    cv2.rectangle(left_fallen_frame, (lx - 14, ly - 10), (lx + 14, ly + 10), (95, 105, 115), -1)
     for _ in range(4):
         st_mid = vision.analyze(left_fallen_frame)
         assert st_mid.enemy_left_destroyed is False

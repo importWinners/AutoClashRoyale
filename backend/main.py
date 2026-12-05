@@ -227,6 +227,7 @@ def snapshot() -> dict:
         "state": game_state.model_dump(),
         "ai_suggestion": recommend_counter_move(game_state),
         "auto_counter": engine.auto_counter,
+        "leak_shield": engine.leak_shield,
         "pending": [item.model_dump() for item, _ in engine.pending],
         "current": engine.current.model_dump() if engine.current else None,
         "next_command": engine.next_command.model_dump() if engine.next_command else None,

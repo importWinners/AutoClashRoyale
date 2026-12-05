@@ -1,7 +1,7 @@
 """Real-time tactical counter and territory-aware AI move advisor."""
-from backend.core.engine import TERRITORY_SPELLS, is_position_allowed
-from backend.models import EnemyThreat, GameState
-from backend.voice.parser import CARDS, GRID_COLS, GRID_ROWS
+from backend.core.engine import TERRITORY_SPELLS, card_placement_mode, is_position_allowed
+from backend.models import EnemyThreat, GameState, Position
+from backend.voice.parser import CARDS, GRID_COLS, GRID_ROWS, grid_to_xy
 
 SPLASH_AND_MELEE = {
     "Valkyrie", "Knight", "Mini P.E.K.K.A", "P.E.K.K.A", "Mega Knight", "Dark Prince",
@@ -176,3 +176,86 @@ def recommend_counter_move(state: GameState) -> dict | None:
                 }
 
     return _offensive_tower_push(state, affordable)
+
+
+def auto_aim_position(
+    card: str,
+    state: GameState,
+    velocity: tuple[float, float] = (0.0, 0.0),
+) -> tuple[Position, str] | None:
+    """Compute a smart lead/intercept target from the live detected enemy bounding box."""
+    threats: list[EnemyThreat] = list(state.enemy_threats or [])
+    if not threats:
+        return None
+    t = threats[0]
+    vx, vy = velocity
+    moving = abs(vx) + abs(vy) > 0.01
+
+    if card_placement_mode(card) == "anywhere":
+        # Spells lead slightly ahead of detected enemy velocity (or forward toward own side).
+        lead_x = max(-0.08, min(0.08, vx * 0.45)) if moving else 0.0
+        lead_y = max(-0.08, min(0.08, vy * 0.45)) if moving else 0.03
+        x = _clamp(t.x + lead_x, 0.06, 0.94)
+        y = _clamp(t.y + lead_y, 0.06, 0.94)
+        return Position(zone=xy_to_grid(x, y), x=x, y=y), f"Auto-Aim spell lead on {t.zone}"
+
+    if card in DEFENSIVE_BUILDINGS:
+        kx = 0.50 + (-0.06 if t.lane == "right" else 0.06 if t.lane == "left" else 0.0)
+        x = _clamp(kx, 0.36, 0.64)
+        y = _clamp(max(0.56, t.y + 0.08), 0.56, 0.78)
+    elif card in RANGED_BACKLINE:
+        x = _clamp(t.x + (0.05 if t.x < 0.5 else -0.05), 0.14, 0.86)
+        y = _clamp(max(0.55, t.y + 0.15), 0.55, 0.88)
+    else:
+        x = _clamp(t.x, 0.14, 0.86)
+        # Step 1-2 tiles ahead toward our half so melee/air units cleanly intercept.
+        y = _clamp(t.y + 0.09, 0.3125, 0.88)
+
+    ok, _ = is_position_allowed(card, x, y, state)
+    if not ok:
+        side_open = state.enemy_left_destroyed if x < 0.5 else state.enemy_right_destroyed
+        min_y = 0.3125 if (side_open and y >= 0.25) else 0.53
+        y = _clamp(max(min_y, y), min_y, 0.88)
+        ok, _ = is_position_allowed(card, x, y, state)
+    if not ok:
+        return None
+    return Position(zone=xy_to_grid(x, y), x=x, y=y), f"Auto-Aim intercept on {t.zone}"
+
+
+def recommend_leak_shield_move(state: GameState) -> dict | None:
+    """Select the safest back-row troop at H2/H5 when elixir stays full at 10."""
+    if not state.connected or not state.match_active:
+        return None
+    if state.elixir_confidence < 0.8 or state.elixir < 9.8:
+        return None
+    affordable = [
+        h.card for h in state.hand
+        if h.card and h.cost is not None and h.confidence >= 0.85 and h.cost <= state.elixir and h.card in CARDS
+    ]
+    if not affordable:
+        return None
+
+    card = (
+        _pick_card(affordable, RANGED_BACKLINE)
+        or _pick_card(affordable, PROACTIVE_TANKS)
+        or _pick_card(affordable, SPLASH_AND_MELEE | AIR_COUNTERS)
+        or next((c for c in affordable if CARDS[c]["type"] == "troop"), None)
+    )
+    if card is None:
+        return None
+
+    use_right = (state.enemy_left_destroyed and not state.enemy_right_destroyed) or (
+        not state.enemy_right_destroyed and int(state.timestamp // 6) % 2 == 1
+    )
+    zone = "H5" if use_right else "H2"
+    x, y = grid_to_xy(zone)
+    ok, _ = is_position_allowed(card, x, y, state)
+    if not ok:
+        return None
+    return {
+        "card": card,
+        "zone": zone,
+        "x": x,
+        "y": y,
+        "reason": f"Leak Shield · {card} behind King Tower ({zone})",
+    }

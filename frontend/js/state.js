@@ -31,6 +31,8 @@ let cardsCatalog = {};
 const markerExpiry = new Map();
 let markerBootstrapped = false;
 let markerCleanupTimer = null;
+const voiceGhostState = { card: null, rowIdx: null, rowLetter: null, colIdx: null, zone: null, x: null, y: null, updatedAt: 0 };
+let voiceGhostTimer = null;
 
 function safeStorageGet(key) {
   try {

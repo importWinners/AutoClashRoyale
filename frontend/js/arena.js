@@ -437,5 +437,66 @@ function renderTerritoryState(data) {
     const access = cellAccessState(Number(cell.dataset.gx), Number(cell.dataset.gy), card, data);
     cell.classList.toggle("pocket-unlocked", access === "pocket");
     cell.classList.toggle("locked-zone", access === "locked");
+    const rowLetter = cell.dataset.label?.[0];
+    const ghostMatch = Boolean(
+      voiceGhostState.zone ? cell.dataset.label === voiceGhostState.zone
+        : voiceGhostState.rowLetter ? rowLetter === voiceGhostState.rowLetter : false
+    );
+    cell.classList.toggle("voice-ghost-cell", ghostMatch);
   });
+}
+
+function renderVoiceGhost(data = latestData) {
+  const band = byId("voice-ghost-band");
+  const reticle = byId("voice-ghost-reticle");
+  if (!band || !reticle) return;
+  const active = voiceGhostState.updatedAt && (Date.now() - voiceGhostState.updatedAt < 2500);
+  if (!active || (!voiceGhostState.rowIdx && voiceGhostState.rowIdx !== 0 && !voiceGhostState.card)) {
+    band.hidden = true;
+    reticle.hidden = true;
+    return;
+  }
+  const box = arenaRect(data);
+  if (!box.width || !box.height) {
+    band.hidden = true;
+    reticle.hidden = true;
+    return;
+  }
+  if (voiceGhostState.rowIdx != null && voiceGhostState.colIdx == null) {
+    band.style.left = box.left + "px";
+    band.style.top = (box.top + (voiceGhostState.rowIdx / 8) * box.height) + "px";
+    band.style.width = box.width + "px";
+    band.style.height = (box.height / 8) + "px";
+    band.hidden = false;
+  } else {
+    band.hidden = true;
+  }
+
+  let rx = null;
+  let ry = null;
+  let targetTag = "";
+  if (voiceGhostState.x != null && voiceGhostState.y != null) {
+    rx = voiceGhostState.x;
+    ry = voiceGhostState.y;
+    targetTag = voiceGhostState.zone || (voiceGhostState.rowLetter ? `${voiceGhostState.rowLetter}?` : "Target");
+  } else if (voiceGhostState.rowIdx != null) {
+    rx = voiceGhostState.colIdx != null ? (voiceGhostState.colIdx - 0.5) / 6 : 0.5;
+    ry = (voiceGhostState.rowIdx + 0.5) / 8;
+    targetTag = voiceGhostState.zone || `${voiceGhostState.rowLetter}?`;
+  } else if (voiceGhostState.card && data?.state?.enemy_threats?.length) {
+    const t = data.state.enemy_threats[0];
+    rx = t.x;
+    ry = t.y;
+    targetTag = `Auto-Aim ${t.zone}`;
+  }
+
+  if (rx == null || ry == null) {
+    reticle.hidden = true;
+    return;
+  }
+  reticle.style.left = (box.left + rx * box.width) + "px";
+  reticle.style.top = (box.top + ry * box.height) + "px";
+  const prefix = voiceGhostState.card ? `${voiceGhostState.card} → ` : "";
+  reticle.querySelector("span").textContent = `${prefix}${targetTag}`;
+  reticle.hidden = false;
 }

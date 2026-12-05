@@ -215,6 +215,50 @@ def test_next_command_waits_for_elixir_and_confidence_then_autodeploys():
     asyncio.run(scenario())
 
 
+def test_one_word_auto_aim_and_elixir_leak_shield(monkeypatch):
+    from backend.models import EnemyThreat
+
+    async def scenario():
+        deck = ["Arrows", "Archers", "Knight", "Musketeer", "Fireball", "Giant", "Minions", "Mini P.E.K.K.A"]
+        game = MockGame(deck=deck, elixir=10.0, delay=0.01, regen_seconds=100.0)
+        game.enemy_threats = [EnemyThreat(zone="E5", x=0.75, y=0.5625, lane="right", severity="high")]
+        engine = Engine(game, wait_for_elixir=False)
+        engine.auto_counter = False
+
+        # One-word Auto-Aim for spell leads enemy threat & tags history as Auto-Aim
+        cmds = engine.submit("Arrows", from_voice=True)
+        assert len(cmds) == 1
+        assert cmds[0].card == "Arrows"
+        assert cmds[0].position.y >= 0.56
+        await engine.worker
+        assert engine.history[0]["tag"] == "Auto-Aim"
+        assert any(ev["type"] == "auto_aim" for ev in engine.events)
+
+        # One-word Auto-Aim for troop intercepts 1-2 tiles ahead in legal territory
+        cmds_troop = engine.submit("Knight", from_voice=True)
+        assert len(cmds_troop) == 1
+        assert cmds_troop[0].card == "Knight"
+        assert cmds_troop[0].position.y >= 0.53
+        await engine.worker
+
+        # Elixir Leak Shield triggers after >= 1.5s idle at 10 elixir even with Auto Play Off
+        base_t = engine._last_voice_at + 10.0
+        fake_now = [base_t]
+        monkeypatch.setattr("backend.core.engine.monotonic", lambda: fake_now[0])
+        game.elixir = 10.0
+        game.enemy_threats = []
+        assert engine.maybe_leak_shield(game.state()) == []  # starts 1.5s timer
+        fake_now[0] = base_t + 1.6
+        shield_cmds = engine.maybe_leak_shield(game.state())
+        assert len(shield_cmds) == 1
+        assert shield_cmds[0].position.zone in {"H2", "H5"}
+        assert any(ev["type"] == "leak_shield" for ev in engine.events)
+        await engine.worker
+        assert engine.history[0]["tag"] == "Leak Shield"
+
+    asyncio.run(scenario())
+
+
 def test_waiting_queue_and_emergency_stop():
     async def scenario():
         game = MockGame(elixir=2, delay=0.01, regen_seconds=0.1)

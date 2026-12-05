@@ -1,11 +1,12 @@
 /** Streamlined live dashboard orchestrator: hand slots, header status, render loop, shortcuts, and WebSocket. */
-function buildCardSlot(card, elixir, isSelected) {
+function buildCardSlot(card, elixir, isSelected, isGhost = false) {
   const isUntaught = card.card == null && card.cost == null;
   const unaffordable = card.cost != null && elixir < card.cost;
   const cls = [
     "card",
     card.card ? "selectable" : "",
     isSelected ? "selected" : "",
+    isGhost ? "voice-ghost" : "",
     unaffordable ? "unaffordable" : "",
     isUntaught ? "untaught" : "",
   ].filter(Boolean).join(" ");
@@ -72,12 +73,132 @@ function buildQueueRow(cmd, mode, state, isCurrent, waitRemaining, waitTimeout) 
 }
 
 function historyLabel(row) {
+  if (row.tag) return row.tag.toUpperCase();
   if (row.status === "success") return "VERIFIED";
   if (row.status === "input_sent") return "SENT";
   if (row.status === "simulated") return "SIMULATED";
   if (row.status === "unconfirmed") return "UNCONFIRMED";
   if (row.status === "rejected") return /requires \d+ elixir/i.test(row.message || "") ? "TIMEOUT" : "BLOCKED";
   return row.status.toUpperCase();
+}
+
+const GHOST_ROW_MAP = {
+  a: 0, ay: 0, eh: 0, hey: 0, alpha: 0,
+  b: 1, be: 1, bee: 1, bravo: 1,
+  c: 2, see: 2, sea: 2, charlie: 2,
+  d: 3, dee: 3, the: 3, they: 3, delta: 3,
+  e: 4, ee: 4, he: 4, echo: 4,
+  f: 5, ef: 5, if: 5, of: 5, off: 5, foxtrot: 5,
+  g: 6, gee: 6, ji: 6, golf: 6,
+  h: 7, aitch: 7, age: 7, edge: 7, each: 7, etch: 7, itch: 7, hotel: 7,
+};
+const GHOST_COL_MAP = {
+  "1": 1, one: 1, won: 1,
+  "2": 2, two: 2, to: 2, too: 2,
+  "3": 3, three: 3, tree: 3, free: 3,
+  "4": 4, four: 4, for: 4, or: 4, fore: 4,
+  "5": 5, five: 5, fine: 5,
+  "6": 6, six: 6, sick: 6, sax: 6, fix: 6, sticks: 6,
+};
+const GHOST_NAMED_ZONES = {
+  "left bridge": [0.20, 0.53], "bridge left": [0.20, 0.53],
+  "right bridge": [0.80, 0.53], "bridge right": [0.80, 0.53],
+  middle: [0.50, 0.65], mid: [0.50, 0.65], center: [0.50, 0.65],
+  left: [0.24, 0.68], right: [0.76, 0.68],
+  "back left": [0.18, 0.92], "back right": [0.82, 0.92], "back center": [0.50, 0.96],
+};
+const GHOST_CARD_HINTS = {
+  knight: "Knight", night: "Knight", nine: "Knight",
+  archer: "Archers", archers: "Archers", arch: "Archers",
+  arrow: "Arrows", arrows: "Arrows",
+  fire: "Fireball", fireball: "Fireball",
+  giant: "Giant", john: "Giant",
+  minion: "Minions", minions: "Minions", million: "Minions", millions: "Minions",
+  musket: "Musketeer", musketeer: "Musketeer", musk: "Musketeer",
+  mini: "Mini P.E.K.K.A", pekka: "Mini P.E.K.K.A", becca: "Mini P.E.K.K.A", pecker: "Mini P.E.K.K.A", picker: "Mini P.E.K.K.A",
+  valk: "Valkyrie", valkyrie: "Valkyrie",
+};
+
+function clearVoiceGhost() {
+  Object.assign(voiceGhostState, { card: null, rowIdx: null, rowLetter: null, colIdx: null, zone: null, x: null, y: null, updatedAt: 0 });
+  clearTimeout(voiceGhostTimer);
+  if (latestData) {
+    renderArenaSection(latestData, latestData.mode !== "Simulation");
+    renderVoiceGhost(latestData);
+  }
+}
+
+function updateVoiceGhost(text, isFinal, data) {
+  const words = String(text || "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").trim().split(/\s+/).filter(Boolean);
+  if (!words.length) {
+    clearVoiceGhost();
+    return;
+  }
+  const activeHand = (data?.state?.hand || []).map(h => h.card).filter(Boolean);
+  let matchedCard = null;
+  for (const cardName of activeHand) {
+    const low = cardName.toLowerCase();
+    if (words.some(w => low.includes(w) && w.length >= 3)) {
+      matchedCard = cardName;
+      break;
+    }
+  }
+  if (!matchedCard) {
+    for (const w of words) {
+      const hint = GHOST_CARD_HINTS[w];
+      if (hint && (!activeHand.length || activeHand.includes(hint))) {
+        matchedCard = hint;
+        break;
+      }
+    }
+  }
+
+  let rowIdx = null;
+  let colIdx = null;
+  let zone = null;
+  let gx = null;
+  let gy = null;
+  const last = words[words.length - 1];
+  const prev = words.length >= 2 ? words[words.length - 2] : "";
+  const joined = words.join(" ");
+  for (const [zName, [zx, zy]] of Object.entries(GHOST_NAMED_ZONES)) {
+    if (joined.endsWith(zName)) {
+      zone = zName;
+      gx = zx;
+      gy = zy;
+      break;
+    }
+  }
+  if (gx == null) {
+    if (last === "before") {
+      rowIdx = 1; colIdx = 4; zone = "B4";
+    } else if (/^[a-h][1-6]$/.test(last)) {
+      rowIdx = "abcdefgh".indexOf(last[0]);
+      colIdx = Number(last[1]);
+      zone = last.toUpperCase();
+    } else if (prev in GHOST_ROW_MAP && last in GHOST_COL_MAP) {
+      rowIdx = GHOST_ROW_MAP[prev];
+      colIdx = GHOST_COL_MAP[last];
+      zone = "ABCDEFGH"[rowIdx] + colIdx;
+    } else if (last in GHOST_ROW_MAP && !(words.length === 1 && matchedCard)) {
+      rowIdx = GHOST_ROW_MAP[last];
+    } else if (words.length >= 2 && last === "f" && prev in { e: 1, ee: 1, he: 1 }) {
+      rowIdx = 5;
+    }
+  }
+
+  Object.assign(voiceGhostState, {
+    card: matchedCard,
+    rowIdx,
+    rowLetter: rowIdx != null ? "ABCDEFGH"[rowIdx] : null,
+    colIdx,
+    zone,
+    x: gx,
+    y: gy,
+    updatedAt: Date.now(),
+  });
+  clearTimeout(voiceGhostTimer);
+  voiceGhostTimer = setTimeout(clearVoiceGhost, isFinal ? 380 : 2100);
 }
 
 byId("stop").onclick = handle(() => post("emergency-stop"));
@@ -134,8 +255,15 @@ function renderArenaSection(data, phoneMode) {
     byId("feed-state-reason").textContent = data.controller_error || "Connect SM A266B via USB and click Reconnect Phone.";
   }
 
-  byId("hand").replaceChildren(...state.hand.map(card => buildCardSlot(card, state.elixir, Boolean(card.card && selectedCard === card.card))));
+  const ghostActive = voiceGhostState.updatedAt && (Date.now() - voiceGhostState.updatedAt < 2500);
+  byId("hand").replaceChildren(...state.hand.map(card => buildCardSlot(
+    card,
+    state.elixir,
+    Boolean(card.card && selectedCard === card.card),
+    Boolean(ghostActive && card.card && voiceGhostState.card === card.card),
+  )));
   renderTerritoryState(data);
+  renderVoiceGhost(data);
 
   const elixirAvailable = state.connected && (state.simulated || state.match_active || state.elixir_confidence >= 0.5);
   byId("amount").textContent = elixirAvailable ? `${state.elixir.toFixed(1)} / 10` : "— / 10";
@@ -236,7 +364,8 @@ function renderQueueAndEvents(data) {
   byId("queue-card").classList.toggle("expanded", hasActiveQueue || recentRows.length > 0);
   byId("history").hidden = recentRows.length === 0;
   byId("history").replaceChildren(...recentRows.map(row => {
-    const li = item("li", "", `hist-${row.status}`);
+    const tagCls = row.tag === "Leak Shield" ? " hist-tag-leak" : row.tag === "Auto-Aim" ? " hist-tag-aim" : "";
+    const li = item("li", "", `hist-${row.status}${tagCls}`);
     const left = item("div", "", "hist-left");
     left.append(item("span", historyLabel(row), "pill"), item("span", `${row.card} · ${formatError(row.message)}`));
     li.append(left, item("span", ms(row.total_latency_ms), "muted mono"));
@@ -272,6 +401,10 @@ function renderQueueAndEvents(data) {
       setLifecycle("next", `NEXT ${event.card} → ${event.zone} · PRIORITY DEPLOY`, "ok");
     } else if (event.type === "next_cleared") {
       setLifecycle("idle", "Next cleared", "");
+    } else if (event.type === "leak_shield") {
+      setLifecycle("leak", `Leak Shield · ${event.card} → ${event.zone}`, "ok");
+    } else if (event.type === "auto_aim") {
+      setLifecycle("aim", `Auto-Aim · ${event.card} → ${event.zone}`, "ok");
     } else if (event.type === "auto_counter") {
       setLifecycle("auto", event.enabled ? "Auto Play: On ✓" : "Auto Play: Off", event.enabled ? "ok" : "");
     } else if (event.type === "transcription") {
@@ -282,9 +415,12 @@ function renderQueueAndEvents(data) {
       confPill.hidden = !(event.final && event.confidence != null);
       if (!confPill.hidden) confPill.textContent = `${Math.round(event.confidence * 100)}%`;
       setLifecycle("heard", event.final ? "Heard · Parsing" : "Listening…", "");
+      updateVoiceGhost(event.text, Boolean(event.final), data);
+      renderArenaSection(data, data.mode !== "Simulation");
     } else if (event.type === "voice_error") {
       byId("error").textContent = formatError(event.message);
       setLifecycle("error", "Not understood ✗", "err");
+      clearVoiceGhost();
     }
     latestEvent = event.sequence;
   }
