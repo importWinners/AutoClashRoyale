@@ -194,7 +194,7 @@ class AdbController:
         await self.run("shell", "input", "tap", str(x), str(y))
 
     async def tap_pair(self, sx: int, sy: int, ax: int, ay: int) -> None:
-        await self.run("shell", f"input tap {sx} {sy} && sleep 0.10 && input tap {ax} {ay}", timeout=6)
+        await self.run("shell", f"input tap {sx} {sy} && sleep 0.04 && input tap {ax} {ay}", timeout=6)
 
     async def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int = 150) -> None:
         await self.run(
@@ -249,7 +249,7 @@ class RealGameController:
 
     async def _await_deploy_confirmation(self, slot: int, prev_card, prev_image, cost: int, prev_elixir: int, ax: int, ay: int, sent_at: float) -> tuple[str, str]:
         """Confirm card deployment using post-tap elixir drop and card slot rotation."""
-        deadline = monotonic() + 2.2
+        deadline = monotonic() + 1.4
         while self.live:
             self.state_changed.clear()
             after = self.latest_state
@@ -287,7 +287,7 @@ class RealGameController:
         if started >= self._fg_ok_until:
             if not await self.adb.game_in_foreground():
                 raise ValueError("Clash Royale must be in the foreground.")
-            self._fg_ok_until = monotonic() + 2.0
+            self._fg_ok_until = monotonic() + 10.0
         if not self.live or monotonic() - started > 2:
             raise ValueError("Live input was disabled or checking the phone timed out.")
         fresh = self.latest_state

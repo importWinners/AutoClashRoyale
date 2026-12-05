@@ -50,7 +50,7 @@ class UtteranceEnd:
 class AdaptiveNoiseGate:
     """Tracks ambient room noise floor and gates distant chatter/hum so only nearby speech passes."""
 
-    def __init__(self, min_rms: float = 135.0, snr_multiplier: float = 1.65, hangover_chunks: int = 9):
+    def __init__(self, min_rms: float = 135.0, snr_multiplier: float = 1.65, hangover_chunks: int = 6):
         self.min_rms = min_rms
         self.snr_multiplier = snr_multiplier
         self.hangover_chunks = hangover_chunks
@@ -148,7 +148,7 @@ class MicrophoneSpeech:
         gate = self.noise_gate
         gate_was_open = False
         trailing_silence = 0
-        pre_roll: deque[bytes] = deque(maxlen=8)
+        pre_roll: deque[bytes] = deque(maxlen=12)
 
         def callback(indata, frames, timing, status):
             nonlocal last_level, gate_was_open, trailing_silence
@@ -195,7 +195,7 @@ class MicrophoneSpeech:
                 )
 
         recognize = self._recognizer(model_path, 16000, emit)
-        chunk_ms = 20 if self._ptt else 100
+        chunk_ms = 20 if self._ptt else 50
 
         def run():
             try:
@@ -471,7 +471,7 @@ class VoskSpeech(MicrophoneSpeech):
                 return
             if text == previous:
                 stable_count += 1
-                if not self._ptt and stable_count == 5 and _is_complete_command(text):
+                if not self._ptt and stable_count == 4 and _is_complete_command(text):
                     recognizer.Reset()
                     previous = ""
                     stable_count = 0
