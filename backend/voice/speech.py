@@ -43,9 +43,9 @@ class Release:
 
 
 class AdaptiveNoiseGate:
-    """Tracks ambient room noise floor and gates background chatter/hum."""
+    """Tracks ambient room noise floor and gates distant chatter/hum so only nearby speech passes."""
 
-    def __init__(self, min_rms: float = 25.0, snr_multiplier: float = 1.22, hangover_chunks: int = 15):
+    def __init__(self, min_rms: float = 180.0, snr_multiplier: float = 1.85, hangover_chunks: int = 8):
         self.min_rms = min_rms
         self.snr_multiplier = snr_multiplier
         self.hangover_chunks = hangover_chunks
@@ -61,7 +61,7 @@ class AdaptiveNoiseGate:
         if rms >= threshold:
             self._hangover = self.hangover_chunks
             return True
-        self.noise_floor = max(20.0, min(140.0, self.noise_floor * 0.94 + rms * 0.06))
+        self.noise_floor = max(60.0, min(450.0, self.noise_floor * 0.94 + rms * 0.06))
         if self._hangover > 0:
             self._hangover -= 1
             return True

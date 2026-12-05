@@ -958,6 +958,9 @@ kbd {
 .voice-controls-row.two-col {
   grid-template-columns: 1fr 1fr;
 }
+.voice-controls-row.single-col {
+  grid-template-columns: 1fr;
+}
 .voice-btn {
   display: inline-flex;
   align-items: center;

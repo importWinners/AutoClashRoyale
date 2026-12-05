@@ -86,14 +86,10 @@
           </div>
         </form>
 
-        <div class="voice-controls-row two-col">
-          <button type="button" id="ptt" class="voice-btn" aria-label="Hold to talk (or hold Space)">
+        <div class="voice-controls-row single-col">
+          <button type="button" id="listen-toggle" class="voice-btn" aria-pressed="false" aria-label="Toggle always-on nearby microphone listening">
             <span class="voice-dot" aria-hidden="true"></span>
-            Hold to Talk
-            <kbd class="kbd-inline">Space</kbd>
-          </button>
-          <button type="button" id="listen-toggle" class="voice-btn" aria-pressed="false" aria-label="Toggle continuous microphone listening">
-            Continuous: Off
+            <span id="listen-label">Always Listening: Starting…</span>
           </button>
         </div>
 

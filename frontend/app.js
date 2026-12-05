@@ -81,7 +81,11 @@ function historyLabel(row) {
 }
 
 byId("stop").onclick = handle(() => post("emergency-stop"));
-byId("resume").onclick = handle(() => post("resume"));
+byId("resume").onclick = handle(() => {
+  micPausedByUser = false;
+  micAutoStarted = false;
+  return post("resume");
+});
 byId("clear").onclick = handle(() => post("queue/clear"));
 
 function renderTopBar(data, phoneMode) {
@@ -160,9 +164,20 @@ function renderArenaSection(data, phoneMode) {
 function renderVoiceAndAI(data) {
   const {state} = data;
   const listenBtn = byId("listen-toggle");
-  listenBtn.textContent = data.listening ? "Continuous: On" : "Continuous: Off";
+  const listenLabel = byId("listen-label");
+  if (listenLabel) {
+    listenLabel.textContent = data.listening ? "Always Listening: On (Nearby Only)" : "Always Listening: Off";
+  } else {
+    listenBtn.textContent = data.listening ? "Always Listening: On (Nearby Only)" : "Always Listening: Off";
+  }
   listenBtn.classList.toggle("listening", data.listening);
   listenBtn.setAttribute("aria-pressed", String(Boolean(data.listening)));
+  if (!data.listening && !data.stopped && !micAutoStarted && !micPausedByUser) {
+    micAutoStarted = true;
+    startContinuousMic().catch(err => {
+      if (byId("error")) byId("error").textContent = err.message;
+    });
+  }
   const micVal = data.listening ? (data.mic_level || 0) : 0;
   byId("mic-level").value = micVal;
   byId("mic-level-val").textContent = `${micVal}%`;
@@ -306,34 +321,6 @@ window.addEventListener("keydown", async event => {
   if (event.key === "Enter") {
     event.preventDefault();
     byId("text").focus();
-    return;
-  }
-  if (event.code === "Space" && !event.repeat) {
-    event.preventDefault();
-    if (spacePttActive) return;
-    spacePttActive = true;
-    byId("ptt").classList.add("ptt-active");
-    setLifecycle("heard", "Listening (PTT)…", "");
-    try {
-      if (!latestData?.listening) {
-        await post("listening/start", {device: byId("mic").value || null, mode: "ptt", active: true});
-        if (!spacePttActive) {
-          post("listening/push-to-talk", {active: false}).catch(() => {});
-        }
-        return;
-      }
-      await post("listening/push-to-talk", {active: true});
-    } catch (error) {
-      if (!String(error.message || "").includes("PTT mode")) byId("error").textContent = error.message;
-    }
-  }
-});
-
-window.addEventListener("keyup", event => {
-  if (event.code === "Space" && spacePttActive) {
-    spacePttActive = false;
-    byId("ptt").classList.remove("ptt-active");
-    post("listening/push-to-talk", {active: false}).catch(() => {});
   }
 });
 

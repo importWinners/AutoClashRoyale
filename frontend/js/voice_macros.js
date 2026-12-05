@@ -1,4 +1,7 @@
-/** Command composer and voice push-to-talk controls. */
+/** Command composer and always-on nearby microphone controls. */
+let micAutoStarted = false;
+let micPausedByUser = false;
+
 function setLifecycle(stage, text, tone = "") {
   const chip = byId("lifecycle-chip");
   if (!chip) return;
@@ -35,37 +38,29 @@ byId("command").onsubmit = handle(async () => {
   byId("text").value = "";
 });
 
+async function startContinuousMic() {
+  const mic = byId("mic")?.value || null;
+  await post("listening/start", {device: mic, mode: "continuous"});
+}
+
 byId("listen-toggle").onclick = handle(async () => {
-  if (latestData?.listening) await post("listening/stop");
-  else await post("listening/start", {device: byId("mic").value || null, mode: "continuous"});
+  if (latestData?.listening) {
+    micPausedByUser = true;
+    await post("listening/stop");
+  } else {
+    micPausedByUser = false;
+    await startContinuousMic();
+  }
 });
 
-const pttBtn = byId("ptt");
-let pttHeld = false;
-pttBtn.onpointerdown = async event => {
-  event.preventDefault();
-  pttHeld = true;
-  pttBtn.classList.add("ptt-active");
-  setLifecycle("heard", "Listening (PTT)…", "");
-  try {
-    if (!latestData?.listening) {
-      await post("listening/start", {device: byId("mic").value || null, mode: "ptt", active: true});
-      if (!pttHeld) {
-        post("listening/push-to-talk", {active: false}).catch(() => {});
-      }
-      return;
+if (byId("mic")) {
+  byId("mic").onchange = handle(async () => {
+    if (latestData?.listening) {
+      await post("listening/stop");
+      await new Promise(resolve => setTimeout(resolve, 200));
     }
-    await post("listening/push-to-talk", {active: true});
-  } catch (e) {
-    if (!String(e.message || "").includes("PTT mode")) byId("error").textContent = e.message;
-  }
-};
-const endPtt = () => {
-  if (!pttHeld) return;
-  pttHeld = false;
-  pttBtn.classList.remove("ptt-active");
-  post("listening/push-to-talk", {active: false}).catch(() => {});
-};
-pttBtn.onpointerup = endPtt;
-pttBtn.onpointerleave = endPtt;
-pttBtn.onpointercancel = endPtt;
+    if (!micPausedByUser && !latestData?.stopped) {
+      await startContinuousMic();
+    }
+  });
+}
